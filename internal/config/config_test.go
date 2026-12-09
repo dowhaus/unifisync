@@ -1,0 +1,228 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/dowhaus/appconf"
+	"github.com/dowhaus/unifisync/internal/config"
+)
+
+func TestLoadFromAppConfOrFileFallbackAndEnv(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	content := `
+skip_verify_ssl: false
+firewall_zones:
+  - name: Internal
+    networks: [Servers]
+networks:
+  - name: Servers
+clients:
+  - mac: AA-BB-CC-DD-EE-FF
+    name: NAS
+dns_records:
+  - key: nas.dowhaus.com
+    record_type: a
+    value: 192.168.70.10
+wlans:
+  - name: Main
+port_forwards:
+  - name: Web
+firewall_policies:
+  - name: Allow
+    source: {}
+    destination: {}
+`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	appCfg := appconf.New()
+	env := map[string]string{
+		"UNIFI_URL":  "https://192.168.1.1/",
+		"UNIFI_SITE": "home",
+	}
+	cfg, err := config.LoadFromAppConfOrFile(appCfg, cfgPath, env, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.URL != "https://192.168.1.1" || cfg.Site != "home" || cfg.TimeoutSeconds != 30 {
+		t.Fatalf("unexpected top-level config: %+v", cfg)
+	}
+	if cfg.SkipVerifySSL == nil || *cfg.SkipVerifySSL {
+		t.Fatalf("expected skip_verify_ssl=false, got %v", cfg.SkipVerifySSL)
+	}
+	if cfg.Clients[0].MAC != "aa:bb:cc:dd:ee:ff" || cfg.DNSRecords[0].RecordType != "A" {
+		t.Fatalf("expected normalized mac/record_type, got %+v %+v", cfg.Clients, cfg.DNSRecords)
+	}
+
+	// Default site and skip_verify_ssl=true when omitted.
+	appCfg2 := appconf.New()
+	appCfg2.Set("url", "https://unifi.local", appconf.SourceFile)
+	cfg2, err := config.LoadFromAppConfOrFile(appCfg2, "", map[string]string{}, func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg2.Site != "default" || cfg2.SkipVerifySSL == nil || !*cfg2.SkipVerifySSL {
+		t.Fatalf("unexpected defaults: %+v", cfg2)
+	}
+}
+
+func TestLoadFromAppConfErrors(t *testing.T) {
+	t.Parallel()
+
+	if _, err := config.LoadFromAppConfOrFile(nil, "", nil, nil); err == nil {
+		t.Fatal("expected error for nil appCfg")
+	}
+	if _, err := config.FromAppConf(nil); err == nil {
+		t.Fatal("expected error for nil appCfg in FromAppConf")
+	}
+
+	dir := t.TempDir()
+	badPath := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(badPath, []byte(":\n  - [unclosed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadFromAppConfOrFile(appconf.New(), badPath, nil, nil); err == nil {
+		t.Fatal("expected error reading bad YAML")
+	}
+
+	unmarshalErrCfg := appconf.New()
+	unmarshalErrCfg.Set("url", "https://u", appconf.SourceFile)
+	unmarshalErrCfg.Set("timeout_seconds", "bad", appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(unmarshalErrCfg, "", nil, nil); err == nil {
+		t.Fatal("expected unmarshal error")
+	}
+
+	encodeErrCfg := appconf.New()
+	encodeErrCfg.Set("url", make(chan int), appconf.SourceFile)
+	if _, err := config.FromAppConf(encodeErrCfg); err == nil {
+		t.Fatal("expected marshal error")
+	}
+}
+
+func TestConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		set  map[string]any
+	}{
+		{name: "missing url", set: map[string]any{}},
+		{name: "negative timeout", set: map[string]any{"url": "https://u", "timeout_seconds": -1}},
+		{name: "group missing name", set: map[string]any{"url": "https://u", "firewall_groups": []map[string]any{{"group_type": "address-group"}}}},
+		{name: "group missing type", set: map[string]any{"url": "https://u", "firewall_groups": []map[string]any{{"name": "g"}}}},
+		{name: "group dup", set: map[string]any{"url": "https://u", "firewall_groups": []map[string]any{{"name": "g", "group_type": "address-group"}, {"name": "g", "group_type": "address-group"}}}},
+		{name: "zone missing name", set: map[string]any{"url": "https://u", "firewall_zones": []map[string]any{{"networks": []string{}}}}},
+		{name: "network missing name", set: map[string]any{"url": "https://u", "networks": []map[string]any{{"purpose": "corporate"}}}},
+		{name: "client bad mac", set: map[string]any{"url": "https://u", "clients": []map[string]any{{"mac": "nope"}}}},
+		{name: "client bad fixed ap mac", set: map[string]any{"url": "https://u", "clients": []map[string]any{{"mac": "aa:bb:cc:dd:ee:01", "fixed_ap_mac": "bad"}}}},
+		{name: "dns missing fields", set: map[string]any{"url": "https://u", "dns_records": []map[string]any{{"key": "a"}}}},
+		{name: "dns dup", set: map[string]any{"url": "https://u", "dns_records": []map[string]any{{"key": "h", "record_type": "A", "value": "1.1.1.1"}, {"key": "H", "record_type": "a", "value": "2.2.2.2"}}}},
+		{name: "wlan missing name", set: map[string]any{"url": "https://u", "wlans": []map[string]any{{"security": "open"}}}},
+		{name: "port forward missing name", set: map[string]any{"url": "https://u", "port_forwards": []map[string]any{{"dst_port": "443"}}}},
+		{name: "policy missing name", set: map[string]any{"url": "https://u", "firewall_policies": []map[string]any{{"action": "ALLOW"}}}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ac := appconf.New()
+			for k, v := range tc.set {
+				ac.Set(k, v, appconf.SourceFile)
+			}
+			if _, err := config.LoadFromAppConfOrFile(ac, "", nil, nil); err == nil {
+				t.Fatalf("expected validation error for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestEnvAndHelpers(t *testing.T) {
+	t.Parallel()
+
+	emptyMap, present, err := config.LoadEnvFile("")
+	if err != nil || present || len(emptyMap) != 0 {
+		t.Fatalf("unexpected empty path result: %v %v %v", emptyMap, present, err)
+	}
+	dir := t.TempDir()
+	_, present, err = config.LoadEnvFile(filepath.Join(dir, "missing.env"))
+	if err != nil || present {
+		t.Fatalf("expected missing=false nil err, got present=%v err=%v", present, err)
+	}
+
+	envPath := filepath.Join(dir, "unifi.env")
+	if err := os.WriteFile(envPath, []byte("# comment\n\nexport UNIFI_API_KEY=\"secret-key\"\nWIFI_PASS='quoted'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, present, err := config.LoadEnvFile(envPath)
+	if err != nil || !present || got["UNIFI_API_KEY"] != "secret-key" || got["WIFI_PASS"] != "quoted" {
+		t.Fatalf("unexpected env map: %v present=%v err=%v", got, present, err)
+	}
+
+	badEnv := filepath.Join(dir, "bad.env")
+	if err := os.WriteFile(badEnv, []byte("NO_EQUALS\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := config.LoadEnvFile(badEnv); err == nil {
+		t.Fatal("expected parse error for missing =")
+	}
+
+	// Reading a directory triggers scanner error.
+	if _, _, err := config.LoadEnvFile(dir); err == nil {
+		t.Fatal("expected scanner error reading directory")
+	}
+
+	// Unreadable file permissions triggers open error (non-root only).
+	unreadable := filepath.Join(dir, "unreadable.env")
+	if err := os.WriteFile(unreadable, []byte("A=1\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if _, _, err := config.LoadEnvFile(unreadable); err == nil {
+			t.Fatal("expected open permission error")
+		}
+	}
+
+	getenv := func(k string) string {
+		if k == "FROM_ENV" {
+			return "env-val"
+		}
+		return ""
+	}
+	if v := config.LookupEnv("FROM_ENV", map[string]string{}, getenv); v != "env-val" {
+		t.Fatalf("expected env fallback, got %q", v)
+	}
+	if v, err := config.ResolveValue("literal", got, getenv); err != nil || v != "literal" {
+		t.Fatalf("unexpected literal resolve: %q %v", v, err)
+	}
+	if v, err := config.ResolveValue("$FROM_ENV", got, getenv); err != nil || v != "env-val" {
+		t.Fatalf("unexpected env resolve: %q %v", v, err)
+	}
+	if _, err := config.ResolveValue("$MISSING_VAR", got, getenv); err == nil {
+		t.Fatal("expected error for missing secret env var")
+	}
+	if v := config.EnvVarName("WIFI_PASSWORD_", "Dowhaus IoT-5G!"); v != "WIFI_PASSWORD_DOWHAUS_IOT_5G" {
+		t.Fatalf("unexpected EnvVarName: %q", v)
+	}
+	if sorted := config.SortedUnique([]string{"b", "a", "b"}); !reflect.DeepEqual(sorted, []string{"a", "b"}) {
+		t.Fatalf("unexpected SortedUnique: %v", sorted)
+	}
+
+	// Cover LoadFromAppConfOrFile validation on duplicate MAC via LoadFromAppConfOrFile.
+	dupClientCfg := appconf.New()
+	dupClientCfg.Set("url", "https://u", appconf.SourceFile)
+	dupClientCfg.Set("clients", []map[string]any{
+		{"mac": "aa:bb:cc:dd:ee:01"},
+		{"mac": "AA-BB-CC-DD-EE-01"},
+	}, appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(dupClientCfg, "", nil, nil); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("expected duplicate mac error, got %v", err)
+	}
+}
