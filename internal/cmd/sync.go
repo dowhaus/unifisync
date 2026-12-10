@@ -8,6 +8,7 @@ import (
 
 	"github.com/dowhaus/apprun"
 	"github.com/dowhaus/unifisync/internal/config"
+	"github.com/dowhaus/unifisync/internal/protect"
 	"github.com/dowhaus/unifisync/internal/syncer"
 	"github.com/filipowm/go-unifi/v2/unifi"
 )
@@ -21,13 +22,14 @@ func syncCmd(c *apprun.Cmd) func() error {
 		}
 
 		apiKey := config.LookupEnv("UNIFI_API_KEY", envMap, os.Getenv)
-		if apiKey == "" {
+		protectKey := config.LookupEnv("PROTECT_API_KEY", envMap, os.Getenv)
+		if apiKey == "" && protectKey == "" {
 			if c.GetBool("strict") {
-				return fmt.Errorf("missing UNIFI_API_KEY (checked %s and environment)", envFile)
+				return fmt.Errorf("missing UNIFI_API_KEY / PROTECT_API_KEY (checked %s and environment)", envFile)
 			}
-			c.Logger().Warn("UNIFI_API_KEY missing; skipping sync", "env_file", envFile)
+			c.Logger().Warn("no UniFi/Protect API keys set; skipping sync", "env_file", envFile)
 			if sum := c.Summary(); sum != nil {
-				sum.AddLinef("skipped: missing UNIFI_API_KEY (%s)", envFile)
+				sum.AddLinef("skipped: missing API keys (%s)", envFile)
 				sum.SetShouldEmail(func(apprun.SummarySnapshot) bool { return false })
 			}
 			return nil
@@ -38,14 +40,38 @@ func syncCmd(c *apprun.Cmd) func() error {
 			return err
 		}
 
-		client, err := unifi.NewClient(&unifi.ClientConfig{
-			URL:           cfg.URL,
-			APIKey:        apiKey,
-			Timeout:       time.Duration(cfg.TimeoutSeconds) * time.Second,
-			SkipVerifySSL: cfg.SkipVerifySSL != nil && *cfg.SkipVerifySSL,
-		})
-		if err != nil {
-			return fmt.Errorf("connect to unifi controller %s: %w", cfg.URL, err)
+		var netClient syncer.Client
+		if apiKey != "" && cfg.URL != "" {
+			netClient, err = unifi.NewClient(&unifi.ClientConfig{
+				URL:           cfg.URL,
+				APIKey:        apiKey,
+				Timeout:       time.Duration(cfg.TimeoutSeconds) * time.Second,
+				SkipVerifySSL: cfg.SkipVerifySSL != nil && *cfg.SkipVerifySSL,
+			})
+			if err != nil {
+				return fmt.Errorf("connect to unifi controller %s: %w", cfg.URL, err)
+			}
+		}
+
+		var protectClient protect.Client
+		if protectKey != "" && cfg.Protect != nil && cfg.Protect.URL != "" {
+			protectClient, err = protect.New(protect.Config{
+				URL:           cfg.Protect.URL,
+				APIKey:        protectKey,
+				Timeout:       time.Duration(cfg.Protect.TimeoutSeconds) * time.Second,
+				SkipVerifySSL: cfg.Protect.SkipVerifySSL != nil && *cfg.Protect.SkipVerifySSL,
+			})
+			if err != nil {
+				return fmt.Errorf("connect to protect controller %s: %w", cfg.Protect.URL, err)
+			}
+		}
+
+		if netClient == nil && protectClient == nil {
+			if c.GetBool("strict") {
+				return fmt.Errorf("missing matching controller URL/key pair in %s and %s", defaultConfigPath, envFile)
+			}
+			c.Logger().Warn("no matching controller URL and API key; skipping sync")
+			return nil
 		}
 
 		sum := c.Summary()
@@ -54,8 +80,9 @@ func syncCmd(c *apprun.Cmd) func() error {
 		}
 
 		s, err := syncer.New(
-			client,
+			netClient,
 			cfg,
+			syncer.WithProtectClient(protectClient),
 			syncer.WithUpdate(c.GetBool("update")),
 			syncer.WithDiff(c.GetBool("diff") || c.GetBool("verbose")),
 			syncer.WithPrune(c.GetBool("prune") || cfg.Prune),

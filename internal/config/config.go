@@ -15,6 +15,7 @@ import (
 
 	"github.com/dowhaus/appconf"
 	"github.com/dowhaus/sets"
+	"github.com/dowhaus/unifisync/internal/protect"
 )
 
 const defaultTimeout = 30
@@ -34,6 +35,12 @@ type Config struct {
 	WLANs            []WLAN           `json:"wlans,omitempty" yaml:"wlans,omitempty"`
 	PortForwards     []PortForward    `json:"port_forwards,omitempty" yaml:"port_forwards,omitempty"`
 	FirewallPolicies []FirewallPolicy `json:"firewall_policies,omitempty" yaml:"firewall_policies,omitempty"`
+	PortProfiles     []PortProfile    `json:"port_profiles,omitempty" yaml:"port_profiles,omitempty"`
+	Devices          []Device         `json:"devices,omitempty" yaml:"devices,omitempty"`
+	APGroups         []APGroup        `json:"ap_groups,omitempty" yaml:"ap_groups,omitempty"`
+	Routes           []Route          `json:"routes,omitempty" yaml:"routes,omitempty"`
+	SiteSettings     *SiteSettings    `json:"site_settings,omitempty" yaml:"site_settings,omitempty"`
+	Protect          *ProtectConfig   `json:"protect,omitempty" yaml:"protect,omitempty"`
 }
 
 // Network declares a UniFi network or VLAN.
@@ -177,18 +184,214 @@ type FirewallEndpoint struct {
 	MatchOppositePorts    *bool    `json:"match_opposite_ports,omitempty" yaml:"match_opposite_ports,omitempty"`
 }
 
+// PortProfile declares a UniFi switch port profile.
+type PortProfile struct {
+	Name                   string   `json:"name" yaml:"name"`
+	NativeNetwork          *string  `json:"native_network,omitempty" yaml:"native_network,omitempty"`
+	ExcludedNetworks       []string `json:"excluded_networks,omitempty" yaml:"excluded_networks,omitempty"`
+	VoiceNetwork           *string  `json:"voice_network,omitempty" yaml:"voice_network,omitempty"`
+	Forward                string   `json:"forward,omitempty" yaml:"forward,omitempty"`
+	TaggedVLANMgmt         string   `json:"tagged_vlan_mgmt,omitempty" yaml:"tagged_vlan_mgmt,omitempty"`
+	POEMode                string   `json:"poe_mode,omitempty" yaml:"poe_mode,omitempty"`
+	Speed                  *int     `json:"speed,omitempty" yaml:"speed,omitempty"`
+	FullDuplex             *bool    `json:"full_duplex,omitempty" yaml:"full_duplex,omitempty"`
+	Autoneg                *bool    `json:"autoneg,omitempty" yaml:"autoneg,omitempty"`
+	Isolation              *bool    `json:"isolation,omitempty" yaml:"isolation,omitempty"`
+	STPPortMode            *bool    `json:"stp_port_mode,omitempty" yaml:"stp_port_mode,omitempty"`
+	PortKeepaliveEnabled   *bool    `json:"port_keepalive_enabled,omitempty" yaml:"port_keepalive_enabled,omitempty"`
+	LLDPMedEnabled         *bool    `json:"lldpmed_enabled,omitempty" yaml:"lldpmed_enabled,omitempty"`
+	PortSecurityEnabled    *bool    `json:"port_security_enabled,omitempty" yaml:"port_security_enabled,omitempty"`
+	PortSecurityMACAddress []string `json:"port_security_mac_address,omitempty" yaml:"port_security_mac_address,omitempty"`
+}
+
+// Device declares an adopted UniFi switch, AP, or gateway device and its port overrides.
+type Device struct {
+	MAC                        string               `json:"mac" yaml:"mac"`
+	Name                       *string              `json:"name,omitempty" yaml:"name,omitempty"`
+	Disabled                   *bool                `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	LEDOverride                string               `json:"led_override,omitempty" yaml:"led_override,omitempty"`
+	LEDOverrideColor           *string              `json:"led_override_color,omitempty" yaml:"led_override_color,omitempty"`
+	LEDOverrideColorBrightness *int                 `json:"led_override_color_brightness,omitempty" yaml:"led_override_color_brightness,omitempty"`
+	FanModeOverride            string               `json:"fan_mode_override,omitempty" yaml:"fan_mode_override,omitempty"`
+	JumboframeEnabled          *bool                `json:"jumboframe_enabled,omitempty" yaml:"jumboframe_enabled,omitempty"`
+	FlowctrlEnabled            *bool                `json:"flowctrl_enabled,omitempty" yaml:"flowctrl_enabled,omitempty"`
+	BandsteeringMode           string               `json:"bandsteering_mode,omitempty" yaml:"bandsteering_mode,omitempty"`
+	PortOverrides              []DevicePortOverride `json:"port_overrides,omitempty" yaml:"port_overrides,omitempty"`
+}
+
+// DevicePortOverride declares per-port configuration on a UniFi switch.
+type DevicePortOverride struct {
+	PortIDX                int      `json:"port_idx" yaml:"port_idx"`
+	Name                   *string  `json:"name,omitempty" yaml:"name,omitempty"`
+	PortProfile            *string  `json:"port_profile,omitempty" yaml:"port_profile,omitempty"`
+	NativeNetwork          *string  `json:"native_network,omitempty" yaml:"native_network,omitempty"`
+	ExcludedNetworks       []string `json:"excluded_networks,omitempty" yaml:"excluded_networks,omitempty"`
+	Forward                string   `json:"forward,omitempty" yaml:"forward,omitempty"`
+	OpMode                 string   `json:"op_mode,omitempty" yaml:"op_mode,omitempty"`
+	POEMode                string   `json:"poe_mode,omitempty" yaml:"poe_mode,omitempty"`
+	Speed                  *int     `json:"speed,omitempty" yaml:"speed,omitempty"`
+	FullDuplex             *bool    `json:"full_duplex,omitempty" yaml:"full_duplex,omitempty"`
+	Autoneg                *bool    `json:"autoneg,omitempty" yaml:"autoneg,omitempty"`
+	Isolation              *bool    `json:"isolation,omitempty" yaml:"isolation,omitempty"`
+	STPPortMode            *bool    `json:"stp_port_mode,omitempty" yaml:"stp_port_mode,omitempty"`
+	PortKeepaliveEnabled   *bool    `json:"port_keepalive_enabled,omitempty" yaml:"port_keepalive_enabled,omitempty"`
+	LLDPMedEnabled         *bool    `json:"lldpmed_enabled,omitempty" yaml:"lldpmed_enabled,omitempty"`
+	PortSecurityEnabled    *bool    `json:"port_security_enabled,omitempty" yaml:"port_security_enabled,omitempty"`
+	PortSecurityMACAddress []string `json:"port_security_mac_address,omitempty" yaml:"port_security_mac_address,omitempty"`
+}
+
+// APGroup declares a UniFi AP broadcast group matched by device MAC.
+type APGroup struct {
+	Name       string   `json:"name" yaml:"name"`
+	DeviceMACs []string `json:"device_macs" yaml:"device_macs"`
+}
+
+// Route declares a UniFi static route.
+type Route struct {
+	Name     string  `json:"name" yaml:"name"`
+	Enabled  *bool   `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Type     string  `json:"type,omitempty" yaml:"type,omitempty"`
+	Route    string  `json:"static_route_network,omitempty" yaml:"static_route_network,omitempty"`
+	Nexthop  *string `json:"static_route_nexthop,omitempty" yaml:"static_route_nexthop,omitempty"`
+	Distance *int    `json:"static_route_distance,omitempty" yaml:"static_route_distance,omitempty"`
+	RouteIf  *string `json:"static_route_interface,omitempty" yaml:"static_route_interface,omitempty"`
+	Kind     string  `json:"static_route_type,omitempty" yaml:"static_route_type,omitempty"`
+}
+
+// SiteSettings declares global site-level UniFi Network settings.
+type SiteSettings struct {
+	MDNS         *MDNSSettings         `json:"mdns,omitempty" yaml:"mdns,omitempty"`
+	NTP          *NTPSettings          `json:"ntp,omitempty" yaml:"ntp,omitempty"`
+	GlobalSwitch *GlobalSwitchSettings `json:"global_switch,omitempty" yaml:"global_switch,omitempty"`
+	Mgmt         *MgmtSettings         `json:"mgmt,omitempty" yaml:"mgmt,omitempty"`
+	Rsyslogd     *RsyslogdSettings     `json:"rsyslogd,omitempty" yaml:"rsyslogd,omitempty"`
+	IPS          *IPSSettings          `json:"ips,omitempty" yaml:"ips,omitempty"`
+	Country      *CountrySettings      `json:"country,omitempty" yaml:"country,omitempty"`
+}
+
+// MDNSSettings mirrors site mDNS reflection settings.
+type MDNSSettings struct {
+	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+// NTPSettings mirrors site NTP server configuration.
+type NTPSettings struct {
+	Preference string  `json:"setting_preference,omitempty" yaml:"setting_preference,omitempty"`
+	Server1    *string `json:"ntp_server_1,omitempty" yaml:"ntp_server_1,omitempty"`
+	Server2    *string `json:"ntp_server_2,omitempty" yaml:"ntp_server_2,omitempty"`
+	Server3    *string `json:"ntp_server_3,omitempty" yaml:"ntp_server_3,omitempty"`
+	Server4    *string `json:"ntp_server_4,omitempty" yaml:"ntp_server_4,omitempty"`
+}
+
+// GlobalSwitchSettings mirrors site-wide switch defaults.
+type GlobalSwitchSettings struct {
+	DHCPSnoop         *bool    `json:"dhcp_snoop,omitempty" yaml:"dhcp_snoop,omitempty"`
+	FlowctrlEnabled   *bool    `json:"flowctrl_enabled,omitempty" yaml:"flowctrl_enabled,omitempty"`
+	JumboframeEnabled *bool    `json:"jumboframe_enabled,omitempty" yaml:"jumboframe_enabled,omitempty"`
+	STPVersion        string   `json:"stp_version,omitempty" yaml:"stp_version,omitempty"`
+	SwitchExclusions  []string `json:"switch_exclusions,omitempty" yaml:"switch_exclusions,omitempty"`
+}
+
+// SSHKey declares a UniFi device SSH authorized key.
+type SSHKey struct {
+	Name string `json:"name" yaml:"name"`
+	Type string `json:"type" yaml:"type"`
+	Key  string `json:"key" yaml:"key"`
+}
+
+// MgmtSettings mirrors site device management, LED, auto-upgrade, and SSH configuration.
+type MgmtSettings struct {
+	AlertEnabled    *bool    `json:"alert_enabled,omitempty" yaml:"alert_enabled,omitempty"`
+	AutoUpgrade     *bool    `json:"auto_upgrade,omitempty" yaml:"auto_upgrade,omitempty"`
+	AutoUpgradeHour *int     `json:"auto_upgrade_hour,omitempty" yaml:"auto_upgrade_hour,omitempty"`
+	LEDEnabled      *bool    `json:"led_enabled,omitempty" yaml:"led_enabled,omitempty"`
+	SSHEnabled      *bool    `json:"x_ssh_enabled,omitempty" yaml:"x_ssh_enabled,omitempty"`
+	SSHAuthPassword *bool    `json:"x_ssh_auth_password_enabled,omitempty" yaml:"x_ssh_auth_password_enabled,omitempty"`
+	SSHUsername     *string  `json:"x_ssh_username,omitempty" yaml:"x_ssh_username,omitempty"`
+	SSHKeys         []SSHKey `json:"x_ssh_keys,omitempty" yaml:"x_ssh_keys,omitempty"`
+}
+
+// RsyslogdSettings mirrors remote syslog forwarding settings.
+type RsyslogdSettings struct {
+	Enabled        *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	IP             *string  `json:"ip,omitempty" yaml:"ip,omitempty"`
+	Port           *int     `json:"port,omitempty" yaml:"port,omitempty"`
+	LogAllContents *bool    `json:"log_all_contents,omitempty" yaml:"log_all_contents,omitempty"`
+	Contents       []string `json:"contents,omitempty" yaml:"contents,omitempty"`
+}
+
+// IPSSettings mirrors site threat management settings.
+type IPSSettings struct {
+	Mode              string   `json:"ips_mode,omitempty" yaml:"ips_mode,omitempty"`
+	HoneypotEnabled   *bool    `json:"honeypot_enabled,omitempty" yaml:"honeypot_enabled,omitempty"`
+	MemoryOptimized   *bool    `json:"memory_optimized,omitempty" yaml:"memory_optimized,omitempty"`
+	RestrictTorrents  *bool    `json:"restrict_torrents,omitempty" yaml:"restrict_torrents,omitempty"`
+	EnabledCategories []string `json:"enabled_categories,omitempty" yaml:"enabled_categories,omitempty"`
+}
+
+// CountrySettings mirrors site regulatory country code.
+type CountrySettings struct {
+	Code *int `json:"code,omitempty" yaml:"code,omitempty"`
+}
+
+// ProtectConfig holds UniFi Protect (UNVR) connection options and hardware configuration.
+type ProtectConfig struct {
+	URL            string          `json:"url,omitempty" yaml:"url,omitempty"`
+	TimeoutSeconds int             `json:"timeout_seconds,omitempty" yaml:"timeout_seconds,omitempty"`
+	SkipVerifySSL  *bool           `json:"skip_verify_ssl,omitempty" yaml:"skip_verify_ssl,omitempty"`
+	Cameras        []ProtectCamera `json:"cameras,omitempty" yaml:"cameras,omitempty"`
+	Lights         []ProtectLight  `json:"lights,omitempty" yaml:"lights,omitempty"`
+	Chimes         []ProtectChime  `json:"chimes,omitempty" yaml:"chimes,omitempty"`
+	Sensors        []ProtectSensor `json:"sensors,omitempty" yaml:"sensors,omitempty"`
+}
+
+// ProtectCamera declares desired configuration for a UniFi Protect camera.
+type ProtectCamera struct {
+	MAC                 string                           `json:"mac" yaml:"mac"`
+	Name                *string                          `json:"name,omitempty" yaml:"name,omitempty"`
+	IsMicEnabled        *bool                            `json:"is_mic_enabled,omitempty" yaml:"is_mic_enabled,omitempty"`
+	MicVolume           *int                             `json:"mic_volume,omitempty" yaml:"mic_volume,omitempty"`
+	VideoMode           string                           `json:"video_mode,omitempty" yaml:"video_mode,omitempty"`
+	HDRType             string                           `json:"hdr_type,omitempty" yaml:"hdr_type,omitempty"`
+	OSDSettings         *protect.CameraOSDSettings       `json:"osd_settings,omitempty" yaml:"osd_settings,omitempty"`
+	LEDSettings         *protect.CameraLEDSettings       `json:"led_settings,omitempty" yaml:"led_settings,omitempty"`
+	LCDMessage          *protect.CameraLCDMessage        `json:"lcd_message,omitempty" yaml:"lcd_message,omitempty"`
+	SmartDetectSettings *protect.CameraSmartDetectConfig `json:"smart_detect_settings,omitempty" yaml:"smart_detect_settings,omitempty"`
+}
+
+// ProtectLight declares desired configuration for a UniFi Protect floodlight.
+type ProtectLight struct {
+	MAC                 string                       `json:"mac" yaml:"mac"`
+	Name                *string                      `json:"name,omitempty" yaml:"name,omitempty"`
+	IsLightForceEnabled *bool                        `json:"is_light_force_enabled,omitempty" yaml:"is_light_force_enabled,omitempty"`
+	LightModeSettings   *protect.LightModeSettings   `json:"light_mode_settings,omitempty" yaml:"light_mode_settings,omitempty"`
+	LightDeviceSettings *protect.LightDeviceSettings `json:"light_device_settings,omitempty" yaml:"light_device_settings,omitempty"`
+}
+
+// ProtectChime declares desired configuration for a UniFi Protect chime.
+type ProtectChime struct {
+	MAC     string  `json:"mac" yaml:"mac"`
+	Name    *string `json:"name,omitempty" yaml:"name,omitempty"`
+	Volume  *int    `json:"volume,omitempty" yaml:"volume,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+}
+
+// ProtectSensor declares desired configuration for a UniFi Protect sensor.
+type ProtectSensor struct {
+	MAC  string  `json:"mac" yaml:"mac"`
+	Name *string `json:"name,omitempty" yaml:"name,omitempty"`
+}
+
 // LoadFromAppConfOrFile builds Config from appCfg, loading fallbackPath if no config
 // file has set URL or resources yet, and applies UNIFI_URL / UNIFI_SITE fallbacks.
 func LoadFromAppConfOrFile(appCfg *appconf.Config, fallbackPath string, envMap map[string]string, getenv func(string) string) (*Config, error) {
 	if appCfg == nil {
 		return nil, errors.New("appconf config is required")
 	}
-	if fallbackPath != "" {
-		if _, ok := appCfg.Get("url"); !ok {
-			if _, err := os.Stat(fallbackPath); err == nil {
-				if err := appCfg.LoadFile(fallbackPath); err != nil {
-					return nil, fmt.Errorf("reading config file: %w", err)
-				}
+	if fallbackPath != "" && len(appCfg.All()) == 0 {
+		if _, err := os.Stat(fallbackPath); err == nil {
+			if err := appCfg.LoadFile(fallbackPath); err != nil {
+				return nil, fmt.Errorf("reading config file: %w", err)
 			}
 		}
 	}
@@ -207,6 +410,23 @@ func LoadFromAppConfOrFile(appCfg *appconf.Config, fallbackPath string, envMap m
 		}
 	}
 	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	if protectURL := LookupEnv("PROTECT_URL", envMap, getenv); protectURL != "" {
+		if cfg.Protect == nil {
+			cfg.Protect = &ProtectConfig{}
+		}
+		if cfg.Protect.URL == "" {
+			cfg.Protect.URL = protectURL
+		}
+	}
+	if cfg.Protect != nil {
+		cfg.Protect.URL = strings.TrimRight(strings.TrimSpace(cfg.Protect.URL), "/")
+		if cfg.Protect.TimeoutSeconds == 0 {
+			cfg.Protect.TimeoutSeconds = cfg.TimeoutSeconds
+		}
+		if cfg.Protect.SkipVerifySSL == nil {
+			cfg.Protect.SkipVerifySSL = cfg.SkipVerifySSL
+		}
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
@@ -218,16 +438,7 @@ func FromAppConf(appCfg *appconf.Config) (*Config, error) {
 	if appCfg == nil {
 		return nil, errors.New("appconf config is required")
 	}
-	raw := map[string]any{}
-	for _, key := range []string{
-		"url", "site", "timeout_seconds", "skip_verify_ssl", "prune",
-		"firewall_groups", "firewall_zones", "networks", "clients",
-		"dns_records", "wlans", "port_forwards", "firewall_policies",
-	} {
-		if val, ok := appCfg.Get(key); ok && val != nil {
-			raw[key] = val
-		}
-	}
+	raw := unflattenAppConf(appCfg.All())
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("encoding appconf values: %w", err)
@@ -240,7 +451,7 @@ func FromAppConf(appCfg *appconf.Config) (*Config, error) {
 		cfg.TimeoutSeconds = defaultTimeout
 	}
 	if cfg.SkipVerifySSL == nil {
-		v := true
+		v := false
 		cfg.SkipVerifySSL = &v
 	}
 	for i := range cfg.Clients {
@@ -248,15 +459,70 @@ func FromAppConf(appCfg *appconf.Config) (*Config, error) {
 			cfg.Clients[i].MAC = norm
 		}
 	}
+	for i := range cfg.Devices {
+		if norm, err := NormalizeMAC(cfg.Devices[i].MAC); err == nil {
+			cfg.Devices[i].MAC = norm
+		}
+	}
 	for i := range cfg.DNSRecords {
 		cfg.DNSRecords[i].RecordType = strings.ToUpper(strings.TrimSpace(cfg.DNSRecords[i].RecordType))
+	}
+	if cfg.Protect != nil {
+		if cfg.Protect.TimeoutSeconds == 0 {
+			cfg.Protect.TimeoutSeconds = cfg.TimeoutSeconds
+		}
+		if cfg.Protect.SkipVerifySSL == nil {
+			cfg.Protect.SkipVerifySSL = cfg.SkipVerifySSL
+		}
+		normalizeProtectMACs(cfg.Protect)
 	}
 	return &cfg, nil
 }
 
+func unflattenAppConf(all map[string]any) map[string]any {
+	root := make(map[string]any)
+	for rawKey, val := range all {
+		parts := strings.Split(rawKey, ".")
+		cur := root
+		for _, p := range parts[:len(parts)-1] {
+			sub, ok := cur[p].(map[string]any)
+			if !ok {
+				sub = make(map[string]any)
+				cur[p] = sub
+			}
+			cur = sub
+		}
+		cur[parts[len(parts)-1]] = val
+	}
+	return root
+}
+
+func normalizeProtectMACs(p *ProtectConfig) {
+	for i := range p.Cameras {
+		if norm, err := NormalizeMAC(p.Cameras[i].MAC); err == nil {
+			p.Cameras[i].MAC = norm
+		}
+	}
+	for i := range p.Lights {
+		if norm, err := NormalizeMAC(p.Lights[i].MAC); err == nil {
+			p.Lights[i].MAC = norm
+		}
+	}
+	for i := range p.Chimes {
+		if norm, err := NormalizeMAC(p.Chimes[i].MAC); err == nil {
+			p.Chimes[i].MAC = norm
+		}
+	}
+	for i := range p.Sensors {
+		if norm, err := NormalizeMAC(p.Sensors[i].MAC); err == nil {
+			p.Sensors[i].MAC = norm
+		}
+	}
+}
+
 func (c *Config) validate() error {
-	if c.URL == "" {
-		return errors.New("url (or UNIFI_URL) is required")
+	if c.URL == "" && (c.Protect == nil || c.Protect.URL == "") {
+		return errors.New("url (or UNIFI_URL / PROTECT_URL) is required")
 	}
 	if c.TimeoutSeconds < 1 {
 		return fmt.Errorf("timeout_seconds must be positive, got %d", c.TimeoutSeconds)
@@ -279,6 +545,33 @@ func (c *Config) validate() error {
 	}
 	if err := checkUnique("networks", c.Networks, func(n Network) (string, error) {
 		return requireName(n.Name)
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("port_profiles", c.PortProfiles, func(p PortProfile) (string, error) {
+		return requireName(p.Name)
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("devices", c.Devices, validateDevice); err != nil {
+		return err
+	}
+	if err := checkUnique("ap_groups", c.APGroups, func(g APGroup) (string, error) {
+		name, err := requireName(g.Name)
+		if err != nil {
+			return "", err
+		}
+		for _, m := range g.DeviceMACs {
+			if _, err := NormalizeMAC(m); err != nil {
+				return "", fmt.Errorf("device_macs: %w", err)
+			}
+		}
+		return name, nil
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("routes", c.Routes, func(r Route) (string, error) {
+		return requireName(r.Name)
 	}); err != nil {
 		return err
 	}
@@ -314,9 +607,49 @@ func (c *Config) validate() error {
 	}); err != nil {
 		return err
 	}
-	return checkUnique("firewall_policies", c.FirewallPolicies, func(p FirewallPolicy) (string, error) {
+	if err := checkUnique("firewall_policies", c.FirewallPolicies, func(p FirewallPolicy) (string, error) {
 		return requireName(p.Name)
-	})
+	}); err != nil {
+		return err
+	}
+	return validateProtect(c.Protect)
+}
+
+func validateDevice(d Device) (string, error) {
+	norm, err := NormalizeMAC(d.MAC)
+	if err != nil {
+		return "", err
+	}
+	seenPorts := sets.New[int]()
+	for _, po := range d.PortOverrides {
+		if po.PortIDX < 1 {
+			return "", fmt.Errorf("%s: port_idx must be >= 1, got %d", norm, po.PortIDX)
+		}
+		if seenPorts.Contains(po.PortIDX) {
+			return "", fmt.Errorf("%s: duplicate port_idx %d", norm, po.PortIDX)
+		}
+		seenPorts.Add(po.PortIDX)
+	}
+	return norm, nil
+}
+
+func validateProtect(p *ProtectConfig) error {
+	if p == nil {
+		return nil
+	}
+	if p.TimeoutSeconds < 1 {
+		return fmt.Errorf("protect.timeout_seconds must be positive, got %d", p.TimeoutSeconds)
+	}
+	if err := checkUnique("protect.cameras", p.Cameras, func(c ProtectCamera) (string, error) { return NormalizeMAC(c.MAC) }); err != nil {
+		return err
+	}
+	if err := checkUnique("protect.lights", p.Lights, func(l ProtectLight) (string, error) { return NormalizeMAC(l.MAC) }); err != nil {
+		return err
+	}
+	if err := checkUnique("protect.chimes", p.Chimes, func(c ProtectChime) (string, error) { return NormalizeMAC(c.MAC) }); err != nil {
+		return err
+	}
+	return checkUnique("protect.sensors", p.Sensors, func(s ProtectSensor) (string, error) { return NormalizeMAC(s.MAC) })
 }
 
 func requireName(val string) (string, error) {

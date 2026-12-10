@@ -7,18 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"slices"
-	"sort"
 
 	"github.com/dowhaus/apprun"
 	"github.com/dowhaus/sets"
 	"github.com/dowhaus/unifisync/internal/config"
+	"github.com/dowhaus/unifisync/internal/protect"
 	"go.yaml.in/yaml/v4"
 )
 
 // Option configures a Syncer.
 type Option func(*Syncer)
 
-// WithUpdate controls whether Run mutates the UniFi controller (default is dry-run).
+// WithUpdate controls whether Run mutates controllers (default is dry-run).
 func WithUpdate(update bool) Option {
 	return func(s *Syncer) { s.update = update }
 }
@@ -38,7 +38,7 @@ func WithAllClients(all bool) Option {
 	return func(s *Syncer) { s.allClients = all }
 }
 
-// WithStrict fails Run if any unmanaged drift remains in dry-run or preflight checks fail.
+// WithStrict fails Run if any drift remains in dry-run or preflight checks fail.
 func WithStrict(strict bool) Option {
 	return func(s *Syncer) { s.strict = strict }
 }
@@ -66,13 +66,20 @@ func WithSecretResolver(fn func(string) (string, error)) Option {
 	}
 }
 
+// WithProtectClient attaches a UniFi Protect client for UNVR/Protect reconciliation.
+func WithProtectClient(pc protect.Client) Option {
+	return func(s *Syncer) { s.protect = pc }
+}
+
 type controllerState struct {
-	groupIDByName map[string]string
-	groupNameByID map[string]string
-	zoneIDByName  map[string]string
-	zoneNameByID  map[string]string
-	netIDByName   map[string]string
-	netNameByID   map[string]string
+	groupIDByName       map[string]string
+	groupNameByID       map[string]string
+	zoneIDByName        map[string]string
+	zoneNameByID        map[string]string
+	netIDByName         map[string]string
+	netNameByID         map[string]string
+	portProfileIDByName map[string]string
+	portProfileNameByID map[string]string
 }
 
 type sectionPlan[Live any] struct {
@@ -81,9 +88,10 @@ type sectionPlan[Live any] struct {
 	deletes []func(context.Context) error
 }
 
-// Syncer reconciles UniFi controller configuration against Config.
+// Syncer reconciles UniFi Network and Protect configuration against Config.
 type Syncer struct {
 	client     Client
+	protect    protect.Client
 	cfg        *config.Config
 	update     bool
 	diff       bool
@@ -97,9 +105,6 @@ type Syncer struct {
 
 // New constructs a validated Syncer.
 func New(client Client, cfg *config.Config, opts ...Option) (*Syncer, error) {
-	if client == nil {
-		return nil, errors.New("unifi client is required")
-	}
 	if cfg == nil {
 		return nil, errors.New("config is required")
 	}
@@ -115,10 +120,13 @@ func New(client Client, cfg *config.Config, opts ...Option) (*Syncer, error) {
 			opt(s)
 		}
 	}
+	if s.client == nil && s.protect == nil {
+		return nil, errors.New("at least one unifi network or protect client is required")
+	}
 	return s, nil
 }
 
-// Drift returns true when any resource would be created, updated, deleted, or is unmanaged.
+// DriftReport holds change and unmanaged counts alongside YAML drift output.
 type DriftReport struct {
 	Created   int
 	Updated   int
@@ -135,6 +143,29 @@ func (s *Syncer) Run(ctx context.Context) error {
 			Site: s.cfg.Site,
 		},
 	}
+
+	if s.client != nil {
+		if err := s.runNetwork(ctx, report); err != nil {
+			return err
+		}
+	}
+	if s.protect != nil {
+		if err := s.runProtect(ctx, report); err != nil {
+			return err
+		}
+	}
+
+	s.renderDriftSnapshot(report)
+	s.recordSummary(report)
+
+	if s.strict && (report.Created > 0 || report.Updated > 0 || report.Deleted > 0 || report.Unmanaged > 0) {
+		return fmt.Errorf("drift detected (create=%d update=%d delete=%d unmanaged=%d)",
+			report.Created, report.Updated, report.Deleted, report.Unmanaged)
+	}
+	return nil
+}
+
+func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 	st, err := s.loadState(ctx)
 	if err != nil {
 		return err
@@ -142,7 +173,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 
 	var allDeletes []func(context.Context) error
 
-	// Phase 1: firewall groups, firewall zones, networks (so downstream refs resolve by name).
+	// Phase 1: groups, zones, networks, port profiles.
 	if err := s.runPhase(ctx, report, &allDeletes, s.firewallGroupSpec(st), s.cfg.FirewallGroups); err != nil {
 		return err
 	}
@@ -162,8 +193,25 @@ func (s *Syncer) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.portProfileSpec(st), s.cfg.PortProfiles); err != nil {
+		return err
+	}
+	if s.update {
+		if st, err = s.loadState(ctx); err != nil {
+			return err
+		}
+	}
 
-	// Phase 2: dependent resources referencing networks, zones, or firewall groups.
+	// Phase 2: devices, AP groups, routes, clients, DNS, WLANs, port forwards, policies, site settings.
+	if err := s.reconcileDevices(ctx, report, st); err != nil {
+		return err
+	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.apGroupSpec(), s.cfg.APGroups); err != nil {
+		return err
+	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.routeSpec(), s.cfg.Routes); err != nil {
+		return err
+	}
 	if err := s.runPhase(ctx, report, &allDeletes, s.clientSpec(st), s.cfg.Clients); err != nil {
 		return err
 	}
@@ -179,6 +227,9 @@ func (s *Syncer) Run(ctx context.Context) error {
 	if err := s.runPhase(ctx, report, &allDeletes, s.firewallPolicySpec(st), s.cfg.FirewallPolicies); err != nil {
 		return err
 	}
+	if err := s.reconcileSiteSettings(ctx, report); err != nil {
+		return err
+	}
 
 	// Phase 3: apply deletes in reverse dependency order when --prune is enabled.
 	if s.update && s.prune {
@@ -187,14 +238,6 @@ func (s *Syncer) Run(ctx context.Context) error {
 				return err
 			}
 		}
-	}
-
-	s.renderDriftSnapshot(report)
-	s.recordSummary(report)
-
-	if s.strict && (report.Created > 0 || report.Updated > 0 || report.Deleted > 0 || report.Unmanaged > 0) {
-		return fmt.Errorf("drift detected (create=%d update=%d delete=%d unmanaged=%d)",
-			report.Created, report.Updated, report.Deleted, report.Unmanaged)
 	}
 	return nil
 }
@@ -212,13 +255,19 @@ func (s *Syncer) loadState(ctx context.Context) (*controllerState, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list networks: %w", err)
 	}
+	profiles, err := s.client.ListPortProfile(ctx, s.cfg.Site)
+	if err != nil {
+		return nil, fmt.Errorf("list port profiles: %w", err)
+	}
 	st := &controllerState{
-		groupIDByName: make(map[string]string, len(groups)),
-		groupNameByID: make(map[string]string, len(groups)),
-		zoneIDByName:  make(map[string]string, len(zones)),
-		zoneNameByID:  make(map[string]string, len(zones)),
-		netIDByName:   make(map[string]string, len(nets)),
-		netNameByID:   make(map[string]string, len(nets)),
+		groupIDByName:       make(map[string]string, len(groups)),
+		groupNameByID:       make(map[string]string, len(groups)),
+		zoneIDByName:        make(map[string]string, len(zones)),
+		zoneNameByID:        make(map[string]string, len(zones)),
+		netIDByName:         make(map[string]string, len(nets)),
+		netNameByID:         make(map[string]string, len(nets)),
+		portProfileIDByName: make(map[string]string, len(profiles)),
+		portProfileNameByID: make(map[string]string, len(profiles)),
 	}
 	for _, g := range groups {
 		st.groupIDByName[g.Name] = g.ID
@@ -231,6 +280,10 @@ func (s *Syncer) loadState(ctx context.Context) (*controllerState, error) {
 	for _, n := range nets {
 		st.netIDByName[n.Name] = n.ID
 		st.netNameByID[n.ID] = n.Name
+	}
+	for _, p := range profiles {
+		st.portProfileIDByName[p.Name] = p.ID
+		st.portProfileNameByID[p.ID] = p.Name
 	}
 	return st, nil
 }
@@ -351,11 +404,11 @@ func (s *Syncer) planSection[Cfg any, Live any](
 		extraKeys = append(extraKeys, key)
 		extraMap[key] = item
 	}
-	sort.Strings(extraKeys)
+	slices.Sort(extraKeys)
 
 	for _, key := range extraKeys {
 		item := extraMap[key]
-		if s.prune && spec.canDelete(item) {
+		if s.prune && spec.canDelete != nil && spec.canDelete(item) {
 			report.Deleted++
 			id := spec.idLive(item)
 			s.writeLine("- %s %s", spec.kind, key)
