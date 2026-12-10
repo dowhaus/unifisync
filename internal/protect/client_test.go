@@ -46,8 +46,13 @@ func TestProtectClientCRUD(t *testing.T) {
 			_, _ = io.WriteString(w, `[{"id":"c1","mac":"aa:bb:cc:dd:ee:01","name":"Front","micVolume":80}]`)
 		case "PATCH /proxy/protect/integration/v1/cameras/c1":
 			var p protect.CameraPatch
-			_ = json.NewDecoder(r.Body).Decode(&p)
-			_ = json.NewEncoder(w).Encode(protect.Camera{ID: "c1", MAC: "aa:bb:cc:dd:ee:01", Name: *p.Name})
+			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := json.NewEncoder(w).Encode(protect.Camera{ID: "c1", MAC: "aa:bb:cc:dd:ee:01", Name: *p.Name}); err != nil {
+				t.Error(err)
+			}
 		case "GET /proxy/protect/integration/v1/lights":
 			_, _ = io.WriteString(w, `[{"id":"l1","mac":"aa:bb:cc:dd:ee:02","name":"Driveway"}]`)
 		case "PATCH /proxy/protect/integration/v1/lights/l1":
