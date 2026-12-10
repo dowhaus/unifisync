@@ -17,12 +17,24 @@ func TestLoadFromAppConfOrFileFallbackAndEnv(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	content := `
-skip_verify_ssl: false
+skip_verify_ssl: true
 firewall_zones:
   - name: Internal
     networks: [Servers]
 networks:
   - name: Servers
+port_profiles:
+  - name: IoTPort
+ap_groups:
+  - name: MainAPs
+    device_macs: [AA-BB-CC-DD-EE-02]
+routes:
+  - name: LabRoute
+devices:
+  - mac: AA-BB-CC-DD-EE-02
+    port_overrides:
+      - port_idx: 1
+        port_profile: IoTPort
 clients:
   - mac: AA-BB-CC-DD-EE-FF
     name: NAS
@@ -38,6 +50,15 @@ firewall_policies:
   - name: Allow
     source: {}
     destination: {}
+protect:
+  cameras:
+    - mac: AA-BB-CC-DD-EE-10
+  lights:
+    - mac: AA-BB-CC-DD-EE-11
+  chimes:
+    - mac: AA-BB-CC-DD-EE-12
+  sensors:
+    - mac: AA-BB-CC-DD-EE-13
 `
 	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -45,8 +66,9 @@ firewall_policies:
 
 	appCfg := appconf.New()
 	env := map[string]string{
-		"UNIFI_URL":  "https://192.168.1.1/",
-		"UNIFI_SITE": "home",
+		"UNIFI_URL":   "https://192.168.1.1/",
+		"UNIFI_SITE":  "home",
+		"PROTECT_URL": "https://unvr.dowhaus.com/",
 	}
 	cfg, err := config.LoadFromAppConfOrFile(appCfg, cfgPath, env, nil)
 	if err != nil {
@@ -55,22 +77,32 @@ firewall_policies:
 	if cfg.URL != "https://192.168.1.1" || cfg.Site != "home" || cfg.TimeoutSeconds != 30 {
 		t.Fatalf("unexpected top-level config: %+v", cfg)
 	}
-	if cfg.SkipVerifySSL == nil || *cfg.SkipVerifySSL {
-		t.Fatalf("expected skip_verify_ssl=false, got %v", cfg.SkipVerifySSL)
+	if cfg.SkipVerifySSL == nil || !*cfg.SkipVerifySSL {
+		t.Fatalf("expected skip_verify_ssl=true, got %v", cfg.SkipVerifySSL)
+	}
+	if cfg.Protect == nil || cfg.Protect.URL != "https://unvr.dowhaus.com" || cfg.Devices[0].MAC != "aa:bb:cc:dd:ee:02" ||
+		cfg.Protect.Cameras[0].MAC != "aa:bb:cc:dd:ee:10" {
+		t.Fatalf("unexpected protect/device config: %+v", cfg.Protect)
 	}
 	if cfg.Clients[0].MAC != "aa:bb:cc:dd:ee:ff" || cfg.DNSRecords[0].RecordType != "A" {
 		t.Fatalf("expected normalized mac/record_type, got %+v %+v", cfg.Clients, cfg.DNSRecords)
 	}
 
-	// Default site and skip_verify_ssl=true when omitted.
+	// Default site and skip_verify_ssl=false when omitted; valid network-only config without protect.
 	appCfg2 := appconf.New()
-	appCfg2.Set("url", "https://unifi.local", appconf.SourceFile)
+	appCfg2.Set("url", "https://ucg.dowhaus.com", appconf.SourceFile)
 	cfg2, err := config.LoadFromAppConfOrFile(appCfg2, "", map[string]string{}, func(string) string { return "" })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg2.Site != "default" || cfg2.SkipVerifySSL == nil || !*cfg2.SkipVerifySSL {
+	if cfg2.Site != "default" || cfg2.SkipVerifySSL == nil || *cfg2.SkipVerifySSL || cfg2.Protect != nil {
 		t.Fatalf("unexpected defaults: %+v", cfg2)
+	}
+
+	// PROTECT_URL alone (without UNIFI_URL) is also valid.
+	cfg3, err := config.LoadFromAppConfOrFile(appconf.New(), "", map[string]string{"PROTECT_URL": "https://unvr.dowhaus.com"}, nil)
+	if err != nil || cfg3.Protect == nil || cfg3.Protect.TimeoutSeconds != 30 {
+		t.Fatalf("unexpected protect-only defaults: %+v err=%v", cfg3, err)
 	}
 }
 
@@ -127,6 +159,18 @@ func TestConfigValidation(t *testing.T) {
 		{name: "dns dup", set: map[string]any{"url": "https://u", "dns_records": []map[string]any{{"key": "h", "record_type": "A", "value": "1.1.1.1"}, {"key": "H", "record_type": "a", "value": "2.2.2.2"}}}},
 		{name: "wlan missing name", set: map[string]any{"url": "https://u", "wlans": []map[string]any{{"security": "open"}}}},
 		{name: "port forward missing name", set: map[string]any{"url": "https://u", "port_forwards": []map[string]any{{"dst_port": "443"}}}},
+		{name: "port profile missing name", set: map[string]any{"url": "https://u", "port_profiles": []map[string]any{{}}}},
+		{name: "device bad mac", set: map[string]any{"url": "https://u", "devices": []map[string]any{{"mac": "bad"}}}},
+		{name: "device bad port idx", set: map[string]any{"url": "https://u", "devices": []map[string]any{{"mac": "aa:bb:cc:dd:ee:01", "port_overrides": []map[string]any{{"port_idx": 0}}}}}},
+		{name: "device dup port idx", set: map[string]any{"url": "https://u", "devices": []map[string]any{{"mac": "aa:bb:cc:dd:ee:01", "port_overrides": []map[string]any{{"port_idx": 1}, {"port_idx": 1}}}}}},
+		{name: "ap group missing name", set: map[string]any{"url": "https://u", "ap_groups": []map[string]any{{}}}},
+		{name: "ap group bad mac", set: map[string]any{"url": "https://u", "ap_groups": []map[string]any{{"name": "g", "device_macs": []string{"bad"}}}}},
+		{name: "route missing name", set: map[string]any{"url": "https://u", "routes": []map[string]any{{}}}},
+		{name: "protect bad timeout", set: map[string]any{"url": "https://u", "protect": map[string]any{"timeout_seconds": -1}}},
+		{name: "protect bad cam mac", set: map[string]any{"url": "https://u", "protect": map[string]any{"cameras": []map[string]any{{"mac": "bad"}}}}},
+		{name: "protect bad light mac", set: map[string]any{"url": "https://u", "protect": map[string]any{"lights": []map[string]any{{"mac": "bad"}}}}},
+		{name: "protect bad chime mac", set: map[string]any{"url": "https://u", "protect": map[string]any{"chimes": []map[string]any{{"mac": "bad"}}}}},
+		{name: "protect bad sensor mac", set: map[string]any{"url": "https://u", "protect": map[string]any{"sensors": []map[string]any{{"mac": "bad"}}}}},
 		{name: "policy missing name", set: map[string]any{"url": "https://u", "firewall_policies": []map[string]any{{"action": "ALLOW"}}}},
 	}
 

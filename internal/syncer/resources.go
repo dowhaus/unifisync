@@ -74,7 +74,7 @@ func (s *Syncer) firewallZoneSpec(st *controllerState) resourceSpec[config.Firew
 			})
 		},
 		buildNew: func(c config.FirewallZone) (*unifi.FirewallZone, error) {
-			ids, err := resolveIDs("network", c.Networks, st.netIDByName)
+			ids, err := resolveNetworkIDs(c.Networks, st.netIDByName)
 			if err != nil {
 				return nil, err
 			}
@@ -83,7 +83,7 @@ func (s *Syncer) firewallZoneSpec(st *controllerState) resourceSpec[config.Firew
 		apply: func(c config.FirewallZone, l *unifi.FirewallZone) ([]string, error) {
 			var diffs []string
 			if c.Networks != nil {
-				ids, err := resolveIDs("network", c.Networks, st.netIDByName)
+				ids, err := resolveNetworkIDs(c.Networks, st.netIDByName)
 				if err != nil {
 					return nil, err
 				}
@@ -235,13 +235,6 @@ func (s *Syncer) clientSpec(st *controllerState) resourceSpec[config.Client, uni
 			return applyClientConfig(c, l, st)
 		},
 	}
-}
-
-func boolPtrIfTrue(v bool) *bool {
-	if !v {
-		return nil
-	}
-	return &v
 }
 
 func applyClientConfig(c config.Client, l *unifi.User, st *controllerState) ([]string, error) {
@@ -626,7 +619,7 @@ func applyEndpoint(diffs *[]string, prefix string, c config.FirewallEndpoint, v 
 	diffRequiredString(diffs, prefix+".matching_target", c.MatchingTarget, v.matchingTarget)
 	diffRequiredString(diffs, prefix+".matching_target_type", c.MatchingTargetType, v.matchingTargetType)
 	if c.Networks != nil {
-		netIDs, err := resolveIDs("network", c.Networks, st.netIDByName)
+		netIDs, err := resolveNetworkIDs(c.Networks, st.netIDByName)
 		if err != nil {
 			return err
 		}

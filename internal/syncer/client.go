@@ -1,4 +1,4 @@
-// Package syncer reconciles desired UniFi configuration against a live controller.
+// Package syncer reconciles desired UniFi Network and Protect configuration.
 package syncer
 
 import (
@@ -7,7 +7,7 @@ import (
 	"github.com/filipowm/go-unifi/v2/unifi"
 )
 
-// Client defines the UniFi controller operations required by Syncer.
+// Client defines the UniFi Network controller operations required by Syncer.
 // github.com/filipowm/go-unifi/v2/unifi.Client implements this interface directly.
 type Client interface {
 	ListFirewallGroup(ctx context.Context, site string) ([]unifi.FirewallGroup, error)
@@ -24,6 +24,24 @@ type Client interface {
 	CreateNetwork(ctx context.Context, site string, d *unifi.Network) (*unifi.Network, error)
 	UpdateNetwork(ctx context.Context, site string, d *unifi.Network) (*unifi.Network, error)
 	DeleteNetwork(ctx context.Context, site string, id string) error
+
+	ListPortProfile(ctx context.Context, site string) ([]unifi.PortProfile, error)
+	CreatePortProfile(ctx context.Context, site string, d *unifi.PortProfile) (*unifi.PortProfile, error)
+	UpdatePortProfile(ctx context.Context, site string, d *unifi.PortProfile) (*unifi.PortProfile, error)
+	DeletePortProfile(ctx context.Context, site string, id string) error
+
+	ListDevice(ctx context.Context, site string) ([]unifi.Device, error)
+	UpdateDevice(ctx context.Context, site string, d *unifi.Device) (*unifi.Device, error)
+
+	ListAPGroup(ctx context.Context, site string) ([]unifi.APGroup, error)
+	CreateAPGroup(ctx context.Context, site string, d *unifi.APGroup) (*unifi.APGroup, error)
+	UpdateAPGroup(ctx context.Context, site string, d *unifi.APGroup) (*unifi.APGroup, error)
+	DeleteAPGroup(ctx context.Context, site string, id string) error
+
+	ListRouting(ctx context.Context, site string) ([]unifi.Routing, error)
+	CreateRouting(ctx context.Context, site string, d *unifi.Routing) (*unifi.Routing, error)
+	UpdateRouting(ctx context.Context, site string, d *unifi.Routing) (*unifi.Routing, error)
+	DeleteRouting(ctx context.Context, site string, id string) error
 
 	ListUser(ctx context.Context, site string) ([]unifi.User, error)
 	CreateUser(ctx context.Context, site string, d *unifi.User) (*unifi.User, error)
@@ -49,4 +67,25 @@ type Client interface {
 	CreateFirewallZonePolicy(ctx context.Context, site string, d *unifi.FirewallZonePolicy) (*unifi.FirewallZonePolicy, error)
 	UpdateFirewallZonePolicy(ctx context.Context, site string, d *unifi.FirewallZonePolicy) (*unifi.FirewallZonePolicy, error)
 	DeleteFirewallZonePolicy(ctx context.Context, site string, id string) error
+
+	GetSettingMdns(ctx context.Context, site string) (*unifi.SettingMdns, error)
+	UpdateSettingMdns(ctx context.Context, site string, d *unifi.SettingMdns) (*unifi.SettingMdns, error)
+
+	GetSettingNtp(ctx context.Context, site string) (*unifi.SettingNtp, error)
+	UpdateSettingNtp(ctx context.Context, site string, d *unifi.SettingNtp) (*unifi.SettingNtp, error)
+
+	GetSettingGlobalSwitch(ctx context.Context, site string) (*unifi.SettingGlobalSwitch, error)
+	UpdateSettingGlobalSwitch(ctx context.Context, site string, d *unifi.SettingGlobalSwitch) (*unifi.SettingGlobalSwitch, error)
+
+	GetSettingMgmt(ctx context.Context, site string) (*unifi.SettingMgmt, error)
+	UpdateSettingMgmt(ctx context.Context, site string, d *unifi.SettingMgmt) (*unifi.SettingMgmt, error)
+
+	GetSettingRsyslogd(ctx context.Context, site string) (*unifi.SettingRsyslogd, error)
+	UpdateSettingRsyslogd(ctx context.Context, site string, d *unifi.SettingRsyslogd) (*unifi.SettingRsyslogd, error)
+
+	GetSettingIps(ctx context.Context, site string) (*unifi.SettingIps, error)
+	UpdateSettingIps(ctx context.Context, site string, d *unifi.SettingIps) (*unifi.SettingIps, error)
+
+	GetSettingCountry(ctx context.Context, site string) (*unifi.SettingCountry, error)
+	UpdateSettingCountry(ctx context.Context, site string, d *unifi.SettingCountry) (*unifi.SettingCountry, error)
 }

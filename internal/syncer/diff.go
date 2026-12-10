@@ -32,13 +32,20 @@ func diffStringSlice(diffs *[]string, field string, desired []string, live *[]st
 	if desired == nil {
 		return
 	}
-	want := config.SortedUnique(desired)
-	have := config.SortedUnique(*live)
+	want := normalizeSlice(desired)
+	have := normalizeSlice(*live)
 	if slices.Equal(want, have) {
 		return
 	}
 	*diffs = append(*diffs, fmt.Sprintf("%s: %v -> %v", field, have, want))
 	*live = slices.Clone(desired)
+}
+
+func normalizeSlice(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	return config.SortedUnique(items)
 }
 
 func diffStringSliceExact(diffs *[]string, field string, desired []string, live *[]string) {
@@ -60,10 +67,10 @@ func resolveID(kind, name string, idByName map[string]string) (string, error) {
 	return id, nil
 }
 
-func resolveIDs(kind string, names []string, idByName map[string]string) ([]string, error) {
+func resolveNetworkIDs(names []string, idByName map[string]string) ([]string, error) {
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		id, err := resolveID(kind, name, idByName)
+		id, err := resolveID("network", name, idByName)
 		if err != nil {
 			return nil, err
 		}
@@ -120,4 +127,11 @@ func compactNonEmpty(items ...string) []string {
 
 func formatSummaryDiffs(diffs []string) string {
 	return strings.Join(diffs, ", ")
+}
+
+func boolPtrIfTrue(v bool) *bool {
+	if !v {
+		return nil
+	}
+	return &v
 }
