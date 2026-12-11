@@ -270,3 +270,33 @@ func TestEnvAndHelpers(t *testing.T) {
 		t.Fatalf("expected duplicate mac error, got %v", err)
 	}
 }
+
+func TestResolveFirewallPolicyIndices(t *testing.T) {
+	t.Parallel()
+
+	explicit := 10005
+	policies := []config.FirewallPolicy{
+		{Name: "A1", Source: config.FirewallEndpoint{Zone: "Cameras"}, Destination: config.FirewallEndpoint{Zone: "Gateway"}},
+		{Name: "A2", Source: config.FirewallEndpoint{Zone: "cameras"}, Destination: config.FirewallEndpoint{Zone: "gateway"}},
+		{Name: "A3", Index: &explicit, Source: config.FirewallEndpoint{Zone: "Cameras"}, Destination: config.FirewallEndpoint{Zone: "Gateway"}},
+		{Name: "B1", Source: config.FirewallEndpoint{Zone: "IOT"}, Destination: config.FirewallEndpoint{Zone: "Gateway"}},
+	}
+	got, err := config.ResolveFirewallPolicyIndices(policies)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []int{10000, 10001, 10005, 10000}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got indices %v, want %v", got, want)
+	}
+
+	outOfOrder := appconf.New()
+	outOfOrder.Set("url", "https://u", appconf.SourceFile)
+	outOfOrder.Set("firewall_policies", []map[string]any{
+		{"name": "First", "index": 10002, "source": map[string]any{"zone": "Cameras"}, "destination": map[string]any{"zone": "Gateway"}},
+		{"name": "Second", "index": 10001, "source": map[string]any{"zone": "Cameras"}, "destination": map[string]any{"zone": "Gateway"}},
+	}, appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(outOfOrder, "", nil, nil); err == nil || !strings.Contains(err.Error(), "must follow preceding index") {
+		t.Fatalf("expected ordering validation error, got %v", err)
+	}
+}

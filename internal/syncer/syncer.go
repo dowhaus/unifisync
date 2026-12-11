@@ -224,7 +224,15 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 	if err := s.runPhase(ctx, report, &allDeletes, s.portForwardSpec(st), s.cfg.PortForwards); err != nil {
 		return err
 	}
-	if err := s.runPhase(ctx, report, &allDeletes, s.firewallPolicySpec(st), s.cfg.FirewallPolicies); err != nil {
+	policyIndices, err := config.ResolveFirewallPolicyIndices(s.cfg.FirewallPolicies)
+	if err != nil {
+		return err
+	}
+	policyIndexByName := make(map[string]int, len(s.cfg.FirewallPolicies))
+	for i, p := range s.cfg.FirewallPolicies {
+		policyIndexByName[p.Name] = policyIndices[i]
+	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.firewallPolicySpec(st, policyIndexByName), s.cfg.FirewallPolicies); err != nil {
 		return err
 	}
 	if err := s.reconcileSiteSettings(ctx, report); err != nil {
@@ -432,6 +440,7 @@ func (s *Syncer) renderDriftSnapshot(report *DriftReport) {
 	if report.Unmanaged == 0 || (s.update && !s.diff) {
 		return
 	}
+	formatDriftFirewallPolicies(report.Drift.FirewallPolicies, s.cfg.FirewallPolicies)
 	if raw, err := yaml.Marshal(&report.Drift); err == nil {
 		s.writeLine("# Unmanaged live resources (copy into config.yaml to adopt):")
 		s.writeLine("%s", string(raw))
