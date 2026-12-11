@@ -301,14 +301,16 @@ func (s *Syncer) dnsSpec() resourceSpec[config.DNSRecord, unifi.DNSRecord] {
 		},
 		buildNew: func(c config.DNSRecord) (*unifi.DNSRecord, error) {
 			r := unifi.DNSRecord{Key: c.Key, RecordType: c.RecordType, Value: c.Value, Enabled: true}
-			_, _ = applyDNSConfig(c, &r)
+			applyDNSFields(c, &r)
 			return &r, nil
 		},
-		apply: applyDNSConfig,
+		apply: func(c config.DNSRecord, l *unifi.DNSRecord) ([]string, error) {
+			return applyDNSFields(c, l), nil
+		},
 	}
 }
 
-func applyDNSConfig(c config.DNSRecord, l *unifi.DNSRecord) ([]string, error) {
+func applyDNSFields(c config.DNSRecord, l *unifi.DNSRecord) []string {
 	var diffs []string
 	diffRequiredString(&diffs, "value", c.Value, &l.Value)
 	diffPtr(&diffs, "enabled", c.Enabled, &l.Enabled, false)
@@ -316,7 +318,7 @@ func applyDNSConfig(c config.DNSRecord, l *unifi.DNSRecord) ([]string, error) {
 	diffPtr(&diffs, "port", c.Port, &l.Port, false)
 	diffPtr(&diffs, "priority", c.Priority, &l.Priority, false)
 	diffPtr(&diffs, "weight", c.Weight, &l.Weight, false)
-	return diffs, nil
+	return diffs
 }
 
 func (s *Syncer) wlanSpec(st *controllerState) resourceSpec[config.WLAN, unifi.WLAN] {

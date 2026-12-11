@@ -255,7 +255,7 @@ func patchResource[T any](ctx context.Context, c *httpClient, path string, body 
 	return &out, nil
 }
 
-func (c *httpClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
+func (c *httpClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) (retErr error) {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		if data, err := json.Marshal(reqBody); err == nil {
@@ -276,7 +276,7 @@ func (c *httpClient) doJSON(ctx context.Context, method, path string, reqBody, d
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { retErr = errors.Join(retErr, resp.Body.Close()) }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
