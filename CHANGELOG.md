@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/dowhaus/unifisync/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* **firewall:** derive policy index from YAML order and sort drift output ([#5](https://github.com/dowhaus/unifisync/issues/5)) ([6dc330d](https://github.com/dowhaus/unifisync/commit/6dc330d70f0e21b687fd739a06e3ebb40a3ea093))
+
+
+### Bug Fixes
+
+* **config:** load default config, guard deletes, and email unmanaged drift ([#9](https://github.com/dowhaus/unifisync/issues/9)) ([f356500](https://github.com/dowhaus/unifisync/commit/f35650022b3e01efef205f58d69374523fea6dad))
+* **deps:** update module github.com/dowhaus/appconf to v0.1.2 ([#10](https://github.com/dowhaus/unifisync/issues/10)) ([73b3ffd](https://github.com/dowhaus/unifisync/commit/73b3ffdc834381bec8c1fdf6f33da8bff2d7c79b))
+* **deps:** update module github.com/dowhaus/apprun to v0.7.0 ([#7](https://github.com/dowhaus/unifisync/issues/7)) ([915b539](https://github.com/dowhaus/unifisync/commit/915b539a91ee6e66ee164ddabda19c87d5116ea6))
+* **deps:** update module github.com/dowhaus/apprun to v0.7.1 ([#11](https://github.com/dowhaus/unifisync/issues/11)) ([737646c](https://github.com/dowhaus/unifisync/commit/737646cf29ba1cc468e9f27f132e7018ca3f4f46))
+* **lint:** handle errors explicitly without blank assignments ([#8](https://github.com/dowhaus/unifisync/issues/8)) ([e10c611](https://github.com/dowhaus/unifisync/commit/e10c611640fe82cc3dfdf5677d1d0a11fa15036f))
+
 ## [0.2.0](https://github.com/dowhaus/unifisync/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
