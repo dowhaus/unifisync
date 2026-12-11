@@ -1661,7 +1661,7 @@ func TestFirewallPolicyOrderingAndDriftFormat(t *testing.T) {
 		&mockClient{dns: []unifi.DNSRecord{{ID: "d1", Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4", Enabled: true}}},
 		&config.Config{URL: "https://unifi.local", Site: "default"},
 		syncer.WithDiff(true),
-		syncer.WithOutput(new(bytes.Buffer)),
+		syncer.WithOutput(errWriter{}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -1670,3 +1670,7 @@ func TestFirewallPolicyOrderingAndDriftFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type errWriter struct{}
+
+func (errWriter) Write([]byte) (int, error) { return 0, errors.New("write err") }

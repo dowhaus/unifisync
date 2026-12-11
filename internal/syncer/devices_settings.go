@@ -396,14 +396,16 @@ func (s *Syncer) routeSpec() resourceSpec[config.Route, unifi.Routing] {
 		},
 		buildNew: func(c config.Route) (*unifi.Routing, error) {
 			r := unifi.Routing{Name: c.Name, Enabled: true, Type: "static-route"}
-			_, _ = applyRouteConfig(c, &r)
+			applyRouteFields(c, &r)
 			return &r, nil
 		},
-		apply: applyRouteConfig,
+		apply: func(c config.Route, l *unifi.Routing) ([]string, error) {
+			return applyRouteFields(c, l), nil
+		},
 	}
 }
 
-func applyRouteConfig(c config.Route, l *unifi.Routing) ([]string, error) {
+func applyRouteFields(c config.Route, l *unifi.Routing) []string {
 	var diffs []string
 	diffPtr(&diffs, "enabled", c.Enabled, &l.Enabled, false)
 	diffRequiredString(&diffs, "type", c.Type, &l.Type)
@@ -412,7 +414,7 @@ func applyRouteConfig(c config.Route, l *unifi.Routing) ([]string, error) {
 	diffPtr(&diffs, "static_route_distance", c.Distance, &l.StaticRouteDistance, false)
 	diffPtr(&diffs, "static_route_interface", c.RouteIf, &l.StaticRouteInterface, false)
 	diffRequiredString(&diffs, "static_route_type", c.Kind, &l.StaticRouteType)
-	return diffs, nil
+	return diffs
 }
 
 func (s *Syncer) reconcileSiteSettings(ctx context.Context, report *DriftReport) error {

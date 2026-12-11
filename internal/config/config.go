@@ -723,8 +723,8 @@ func NormalizeMAC(raw string) (string, error) {
 }
 
 // LoadEnvFile parses KEY=VALUE lines from path. Missing files return (empty, false, nil).
-func LoadEnvFile(path string) (map[string]string, bool, error) {
-	values := make(map[string]string)
+func LoadEnvFile(path string) (values map[string]string, present bool, retErr error) {
+	values = make(map[string]string)
 	if path == "" {
 		return values, false, nil
 	}
@@ -735,7 +735,7 @@ func LoadEnvFile(path string) (map[string]string, bool, error) {
 		}
 		return nil, false, err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 
 	sc := bufio.NewScanner(f)
 	lineNo := 0

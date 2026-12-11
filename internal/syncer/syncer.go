@@ -460,5 +460,7 @@ func (s *Syncer) recordSummary(report *DriftReport) {
 }
 
 func (s *Syncer) writeLine(format string, args ...any) {
-	_, _ = fmt.Fprintf(s.out, format+"\n", args...)
+	if _, err := fmt.Fprintf(s.out, format+"\n", args...); err != nil {
+		slog.Debug("write output line failed", "err", err)
+	}
 }
