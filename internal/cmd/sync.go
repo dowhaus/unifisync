@@ -85,7 +85,7 @@ func syncCmd(c *apprun.Cmd) func() error {
 			syncer.WithProtectClient(protectClient),
 			syncer.WithUpdate(c.GetBool("update")),
 			syncer.WithDiff(c.GetBool("diff") || c.GetBool("verbose")),
-			syncer.WithPrune(c.GetBool("prune") || cfg.Prune),
+			syncer.WithPrune(c.GetBool("delete-unmanaged") || c.GetBool("prune") || cfg.Prune),
 			syncer.WithAllClients(c.GetBool("all-clients")),
 			syncer.WithStrict(c.GetBool("strict")),
 			syncer.WithOutput(c.Stdout()),
@@ -106,5 +106,5 @@ func changesOrErrorsOnly(snap apprun.SummarySnapshot) bool {
 	if strings.Contains(snap.Status, "failed") || snap.Error != "" || len(snap.Errors) > 0 {
 		return true
 	}
-	return snap.Counters["created"] > 0 || snap.Counters["updated"] > 0 || snap.Counters["deleted"] > 0
+	return snap.Counters["created"] > 0 || snap.Counters["updated"] > 0 || snap.Counters["deleted"] > 0 || snap.Counters["unmanaged"] > 0
 }
