@@ -65,6 +65,8 @@ protect:
 	}
 
 	appCfg := appconf.New()
+	appCfg.Set("log-level", "info", appconf.SourceFlag)
+	appCfg.Set("prune", false, appconf.SourceFlag)
 	env := map[string]string{
 		"UNIFI_URL":   "https://192.168.1.1/",
 		"UNIFI_SITE":  "home",
@@ -73,6 +75,20 @@ protect:
 	cfg, err := config.LoadFromAppConfOrFile(appCfg, cfgPath, env, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	// Explicit --config flag skips fallbackPath.
+	explicitCfg := appconf.New()
+	explicitCfg.Set("config", "/custom/config.yaml", appconf.SourceFlag)
+	explicitCfg.Set("url", "https://explicit.local", appconf.SourceFile)
+	loadedExplicit, err := config.LoadFromAppConfOrFile(explicitCfg, cfgPath, nil, nil)
+	if err != nil || len(loadedExplicit.Networks) != 0 {
+		t.Fatalf("expected fallback skipped when --config set, got nets=%d err=%v", len(loadedExplicit.Networks), err)
+	}
+	inMemCfg := appconf.New()
+	inMemCfg.Set("url", "https://inmem.local", appconf.SourceFile)
+	loadedInMem, err := config.LoadFromAppConfOrFile(inMemCfg, cfgPath, nil, nil)
+	if err != nil || len(loadedInMem.Networks) != 0 {
+		t.Fatalf("expected fallback skipped when section key set, got nets=%d err=%v", len(loadedInMem.Networks), err)
 	}
 	if cfg.URL != "https://192.168.1.1" || cfg.Site != "home" || cfg.TimeoutSeconds != 30 {
 		t.Fatalf("unexpected top-level config: %+v", cfg)

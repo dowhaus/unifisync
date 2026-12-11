@@ -386,13 +386,32 @@ type ProtectSensor struct {
 	Name *string `json:"name,omitempty" yaml:"name,omitempty"`
 }
 
+var configSections = []string{
+	"url", "site", "protect", "protect.url",
+	"firewall_groups", "firewall_zones", "networks", "port_profiles", "devices",
+	"ap_groups", "routes", "clients", "dns_records", "wlans", "port_forwards",
+	"firewall_policies", "site_settings",
+}
+
+func hasLoadedConfig(appCfg *appconf.Config) bool {
+	if strings.TrimSpace(appCfg.GetString("config")) != "" {
+		return true
+	}
+	for _, k := range configSections {
+		if v, ok := appCfg.Get(k); ok && v != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // LoadFromAppConfOrFile builds Config from appCfg, loading fallbackPath if no config
 // file has set URL or resources yet, and applies UNIFI_URL / UNIFI_SITE fallbacks.
 func LoadFromAppConfOrFile(appCfg *appconf.Config, fallbackPath string, envMap map[string]string, getenv func(string) string) (*Config, error) {
 	if appCfg == nil {
 		return nil, errors.New("appconf config is required")
 	}
-	if fallbackPath != "" && len(appCfg.All()) == 0 {
+	if fallbackPath != "" && !hasLoadedConfig(appCfg) {
 		if _, err := os.Stat(fallbackPath); err == nil {
 			if err := appCfg.LoadFile(fallbackPath); err != nil {
 				return nil, fmt.Errorf("reading config file: %w", err)
