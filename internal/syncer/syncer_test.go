@@ -1521,3 +1521,152 @@ func TestSyncerErrorPaths(t *testing.T) {
 		t.Fatalf("expected dry-run protect diff, got %q err=%v", dryOut.String(), err)
 	}
 }
+
+func TestFirewallPolicyOrderingAndDriftFormat(t *testing.T) {
+	t.Parallel()
+
+	mc := &mockClient{
+		zones: []unifi.FirewallZone{
+			{ID: "z-cam", Name: "Cameras"},
+			{ID: "z-gw", Name: "Gateway"},
+			{ID: "z-iot", Name: "IOT"},
+		},
+		policies: []unifi.FirewallZonePolicy{
+			{
+				ID: "p-block", Name: "Cameras to Gateway Block", Enabled: true, Action: "BLOCK", IPVersion: "BOTH",
+				Protocol: "all", ConnectionStateType: "ALL", Index: 10001,
+				Source:      unifi.FirewallZonePolicySource{ZoneID: "z-cam", MatchingTarget: "ANY"},
+				Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY"},
+			},
+			{
+				ID: "p-allow", Name: "Cameras to Gateway Allow", Enabled: true, Action: "ALLOW", IPVersion: "BOTH",
+				Protocol: "tcp", ConnectionStateType: "ALL", Index: 10000,
+				Source:      unifi.FirewallZonePolicySource{ZoneID: "z-cam", MatchingTarget: "ANY"},
+				Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY"},
+			},
+			{
+				ID: "p-extra", Name: "Cameras to Gateway Gap", Enabled: true, Action: "ALLOW", IPVersion: "BOTH",
+				Protocol: "udp", ConnectionStateType: "ALL", Index: 10005,
+				Source:      unifi.FirewallZonePolicySource{ZoneID: "z-cam", MatchingTarget: "ANY"},
+				Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY"},
+			},
+			{
+				ID: "p-iot-zero", Name: "IOT Zero Index", Enabled: true, Action: "ALLOW", IPVersion: "BOTH",
+				Protocol: "tcp", ConnectionStateType: "ALL", Index: 0,
+				Source:      unifi.FirewallZonePolicySource{ZoneID: "z-iot", MatchingTarget: "ANY"},
+				Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY"},
+			},
+			{
+				ID: "p-iot-first", Name: "IOT First", Enabled: true, Action: "ALLOW", IPVersion: "BOTH",
+				Protocol: "udp", ConnectionStateType: "ALL", Index: 10000,
+				Source:      unifi.FirewallZonePolicySource{ZoneID: "z-iot", MatchingTarget: "ANY"},
+				Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY"},
+			},
+		},
+	}
+
+	// Empty config drift dump sorts policies by (source.zone, destination.zone, index, name)
+	// and omits sequential 10000+ indices while preserving non-sequential indices like 10005.
+	var diffOut bytes.Buffer
+	sDiff, err := syncer.New(mc, &config.Config{URL: "https://unifi.local", Site: "default"}, syncer.WithDiff(true), syncer.WithOutput(&diffOut))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sDiff.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	idxYAML := strings.Index(diffOut.String(), "firewall_policies:")
+	if idxYAML < 0 {
+		t.Fatalf("missing firewall_policies in drift output:\n%s", diffOut.String())
+	}
+	var parsed config.Config
+	if err := yaml.Unmarshal([]byte(diffOut.String()[idxYAML:]), &parsed); err != nil {
+		t.Fatalf("unmarshal drift YAML: %v", err)
+	}
+	gotNames := make([]string, 0, len(parsed.FirewallPolicies))
+	for _, p := range parsed.FirewallPolicies {
+		gotNames = append(gotNames, p.Name)
+	}
+	wantNames := []string{
+		"Cameras to Gateway Allow",
+		"Cameras to Gateway Block",
+		"Cameras to Gateway Gap",
+		"IOT Zero Index",
+		"IOT First",
+	}
+	if !slices.Equal(gotNames, wantNames) {
+		t.Fatalf("got sorted drift order %v, want %v", gotNames, wantNames)
+	}
+	if parsed.FirewallPolicies[0].Index != nil || parsed.FirewallPolicies[1].Index != nil || parsed.FirewallPolicies[4].Index != nil {
+		t.Fatalf("expected sequential 10000+ indices to be omitted, got %+v", parsed.FirewallPolicies)
+	}
+	if parsed.FirewallPolicies[2].Index == nil || *parsed.FirewallPolicies[2].Index != 10005 {
+		t.Fatalf("expected non-sequential index 10005 to be preserved, got %+v", parsed.FirewallPolicies[2].Index)
+	}
+
+	// Managing rules with omitted Index derives indices from YAML list position; reordering updates live indices.
+	cfgManaged := &config.Config{
+		URL:  "https://unifi.local",
+		Site: "default",
+		FirewallPolicies: []config.FirewallPolicy{
+			{
+				Name: "Cameras to Gateway Block", Enabled: new(true), Action: "BLOCK", IPVersion: "BOTH",
+				Protocol: "all", ConnectionStateType: "ALL",
+				Source:      config.FirewallEndpoint{Zone: "Cameras", MatchingTarget: "ANY"},
+				Destination: config.FirewallEndpoint{Zone: "Gateway", MatchingTarget: "ANY"},
+			},
+			{
+				Name: "Cameras to Gateway Allow", Enabled: new(true), Action: "ALLOW", IPVersion: "BOTH",
+				Protocol: "tcp", ConnectionStateType: "ALL",
+				Source:      config.FirewallEndpoint{Zone: "Cameras", MatchingTarget: "ANY"},
+				Destination: config.FirewallEndpoint{Zone: "Gateway", MatchingTarget: "ANY"},
+			},
+		},
+	}
+	sUpd, err := syncer.New(mc, cfgManaged, syncer.WithUpdate(true), syncer.WithDiff(true), syncer.WithOutput(new(bytes.Buffer)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sUpd.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range mc.policies {
+		if p.Name == "Cameras to Gateway Block" && p.Index != 10000 {
+			t.Fatalf("expected Block moved to 10000, got %d", p.Index)
+		}
+		if p.Name == "Cameras to Gateway Allow" && p.Index != 10001 {
+			t.Fatalf("expected Allow moved to 10001, got %d", p.Index)
+		}
+	}
+
+	// Non-increasing explicit index fails Run cleanly.
+	badCfg := &config.Config{
+		URL:  "https://unifi.local",
+		Site: "default",
+		FirewallPolicies: []config.FirewallPolicy{
+			{Name: "P1", Index: new(10005), Source: config.FirewallEndpoint{Zone: "Cameras"}, Destination: config.FirewallEndpoint{Zone: "Gateway"}},
+			{Name: "P2", Index: new(10004), Source: config.FirewallEndpoint{Zone: "Cameras"}, Destination: config.FirewallEndpoint{Zone: "Gateway"}},
+		},
+	}
+	sBad, err := syncer.New(mc, badCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sBad.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "must follow preceding index") {
+		t.Fatalf("expected ordering error, got %v", err)
+	}
+
+	// Drift snapshot with unmanaged DNS and zero unmanaged firewall policies returns cleanly.
+	sNoPolDrift, err := syncer.New(
+		&mockClient{dns: []unifi.DNSRecord{{ID: "d1", Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4", Enabled: true}}},
+		&config.Config{URL: "https://unifi.local", Site: "default"},
+		syncer.WithDiff(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sNoPolDrift.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}

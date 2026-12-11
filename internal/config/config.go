@@ -18,7 +18,11 @@ import (
 	"github.com/dowhaus/unifisync/internal/protect"
 )
 
-const defaultTimeout = 30
+const (
+	defaultTimeout = 30
+	// DefaultFirewallPolicyIndexBase is the starting priority index for user-defined firewall policies per zone pair.
+	DefaultFirewallPolicyIndexBase = 10000
+)
 
 // Config holds UniFi controller connection options and desired network resources.
 type Config struct {
@@ -612,6 +616,9 @@ func (c *Config) validate() error {
 	}); err != nil {
 		return err
 	}
+	if _, err := ResolveFirewallPolicyIndices(c.FirewallPolicies); err != nil {
+		return err
+	}
 	return validateProtect(c.Protect)
 }
 
@@ -672,6 +679,38 @@ func checkUnique[T any](section string, items []T, keyFn func(T) (string, error)
 		seen.Add(k)
 	}
 	return nil
+}
+
+// FirewallPolicyZonePair returns the normalized "src->dst" zone key for a firewall policy.
+func FirewallPolicyZonePair(srcZone, dstZone string) string {
+	return strings.ToLower(strings.TrimSpace(srcZone)) + "->" + strings.ToLower(strings.TrimSpace(dstZone))
+}
+
+// ResolveFirewallPolicyIndices validates ascending ordering per zone pair and assigns
+// sequential priority indices starting at DefaultFirewallPolicyIndexBase when Index is omitted.
+func ResolveFirewallPolicyIndices(policies []FirewallPolicy) ([]int, error) {
+	prevIdx := make(map[string]int)
+	resolved := make([]int, len(policies))
+	for i, p := range policies {
+		pair := FirewallPolicyZonePair(p.Source.Zone, p.Destination.Zone)
+		prev, seen := prevIdx[pair]
+		var cur int
+		switch {
+		case p.Index != nil:
+			cur = *p.Index
+			if seen && cur <= prev {
+				return nil, fmt.Errorf("firewall_policies[%d] (%s): index %d must follow preceding index %d in %s",
+					i, p.Name, cur, prev, pair)
+			}
+		case seen:
+			cur = prev + 1
+		default:
+			cur = DefaultFirewallPolicyIndexBase
+		}
+		resolved[i] = cur
+		prevIdx[pair] = cur
+	}
+	return resolved, nil
 }
 
 // NormalizeMAC parses a MAC address and returns canonical lowercase colon-separated form.

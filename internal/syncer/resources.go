@@ -1,7 +1,9 @@
 package syncer
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/dowhaus/unifisync/internal/config"
@@ -486,7 +488,7 @@ func applyPortForwardConfig(c config.PortForward, l *unifi.PortForward, st *cont
 	return diffs, nil
 }
 
-func (s *Syncer) firewallPolicySpec(st *controllerState) resourceSpec[config.FirewallPolicy, unifi.FirewallZonePolicy] {
+func (s *Syncer) firewallPolicySpec(st *controllerState, indexByName map[string]int) resourceSpec[config.FirewallPolicy, unifi.FirewallZonePolicy] {
 	return resourceSpec[config.FirewallPolicy, unifi.FirewallZonePolicy]{
 		kind: "firewall_policy",
 		list: func(ctx context.Context) ([]unifi.FirewallZonePolicy, error) {
@@ -525,18 +527,63 @@ func (s *Syncer) firewallPolicySpec(st *controllerState) resourceSpec[config.Fir
 		},
 		buildNew: func(c config.FirewallPolicy) (*unifi.FirewallZonePolicy, error) {
 			p := unifi.FirewallZonePolicy{Name: c.Name, Enabled: true}
-			if _, err := applyFirewallPolicyConfig(c, &p, st); err != nil {
+			if _, err := applyFirewallPolicyConfig(c, indexByName[c.Name], &p, st); err != nil {
 				return nil, err
 			}
 			return &p, nil
 		},
 		apply: func(c config.FirewallPolicy, l *unifi.FirewallZonePolicy) ([]string, error) {
-			return applyFirewallPolicyConfig(c, l, st)
+			return applyFirewallPolicyConfig(c, indexByName[c.Name], l, st)
 		},
 	}
 }
 
-func applyFirewallPolicyConfig(c config.FirewallPolicy, l *unifi.FirewallZonePolicy, st *controllerState) ([]string, error) {
+func formatDriftFirewallPolicies(drift, managed []config.FirewallPolicy) {
+	if len(drift) == 0 {
+		return
+	}
+	slices.SortFunc(drift, func(a, b config.FirewallPolicy) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.Source.Zone), strings.ToLower(b.Source.Zone)),
+			strings.Compare(strings.ToLower(a.Destination.Zone), strings.ToLower(b.Destination.Zone)),
+			cmp.Compare(policyIndexValue(a.Index), policyIndexValue(b.Index)),
+			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			strings.Compare(a.Name, b.Name),
+		)
+	})
+
+	expectedNext := make(map[string]int)
+	if resolved, err := config.ResolveFirewallPolicyIndices(managed); err == nil {
+		for i, p := range managed {
+			pair := config.FirewallPolicyZonePair(p.Source.Zone, p.Destination.Zone)
+			expectedNext[pair] = resolved[i] + 1
+		}
+	}
+	for i := range drift {
+		if drift[i].Index == nil {
+			continue
+		}
+		pair := config.FirewallPolicyZonePair(drift[i].Source.Zone, drift[i].Destination.Zone)
+		expected := config.DefaultFirewallPolicyIndexBase
+		if n, ok := expectedNext[pair]; ok {
+			expected = n
+		}
+		cur := *drift[i].Index
+		if cur == expected {
+			drift[i].Index = nil
+		}
+		expectedNext[pair] = cur + 1
+	}
+}
+
+func policyIndexValue(idx *int) int {
+	if idx == nil {
+		return 0
+	}
+	return *idx
+}
+
+func applyFirewallPolicyConfig(c config.FirewallPolicy, targetIdx int, l *unifi.FirewallZonePolicy, st *controllerState) ([]string, error) {
 	var diffs []string
 	diffPtr(&diffs, "enabled", c.Enabled, &l.Enabled, false)
 	diffRequiredString(&diffs, "action", c.Action, &l.Action)
@@ -546,7 +593,7 @@ func applyFirewallPolicyConfig(c config.FirewallPolicy, l *unifi.FirewallZonePol
 	diffStringSlice(&diffs, "connection_states", c.ConnectionStates, &l.ConnectionStates)
 	diffPtr(&diffs, "create_allow_respond", c.CreateAllowRespond, &l.CreateAllowRespond, false)
 	diffPtr(&diffs, "logging", c.Logging, &l.Logging, false)
-	diffPtr(&diffs, "index", c.Index, &l.Index, false)
+	diffPtr(&diffs, "index", &targetIdx, &l.Index, false)
 	diffPtr(&diffs, "description", c.Description, &l.Description, false)
 	if err := applyEndpoint(&diffs, "source", c.Source, sourceView(&l.Source), st); err != nil {
 		return nil, err
