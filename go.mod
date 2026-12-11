@@ -3,7 +3,7 @@ module github.com/dowhaus/unifisync
 go 1.27.5
 
 require (
-	github.com/dowhaus/appconf v0.1.1
+	github.com/dowhaus/appconf v0.1.2
 	github.com/dowhaus/apprun v0.7.1
 	github.com/dowhaus/sets v0.2.1
 	github.com/filipowm/go-unifi/v2 v2.3.0
