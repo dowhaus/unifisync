@@ -137,6 +137,9 @@ type DriftReport struct {
 
 // Run checks (and, when WithUpdate is enabled, applies) declarative UniFi state.
 func (s *Syncer) Run(ctx context.Context) error {
+	if s.prune && managedResourceCount(s.cfg) == 0 {
+		return errors.New("refusing to delete unmanaged resources when zero managed resources are configured")
+	}
 	report := &DriftReport{
 		Drift: config.Config{
 			URL:  s.cfg.URL,
@@ -447,16 +450,40 @@ func (s *Syncer) renderDriftSnapshot(report *DriftReport) {
 	}
 }
 
+func managedResourceCount(cfg *config.Config) int {
+	n := len(cfg.FirewallGroups) + len(cfg.FirewallZones) + len(cfg.Networks) +
+		len(cfg.Clients) + len(cfg.DNSRecords) + len(cfg.WLANs) +
+		len(cfg.PortForwards) + len(cfg.FirewallPolicies) + len(cfg.PortProfiles) +
+		len(cfg.Devices) + len(cfg.APGroups) + len(cfg.Routes)
+	if cfg.SiteSettings != nil {
+		n++
+	}
+	if cfg.Protect != nil {
+		n += len(cfg.Protect.Cameras) + len(cfg.Protect.Lights) + len(cfg.Protect.Chimes) + len(cfg.Protect.Sensors)
+	}
+	return n
+}
+
 func (s *Syncer) recordSummary(report *DriftReport) {
 	if s.summary == nil {
 		return
 	}
+	mode := "dry-run"
+	if s.update {
+		if s.prune {
+			mode = "apply+delete-unmanaged"
+		} else {
+			mode = "apply"
+		}
+	}
+	managed := managedResourceCount(s.cfg)
+	s.summary.SetCounter("managed", int64(managed))
 	s.summary.SetCounter("created", int64(report.Created))
 	s.summary.SetCounter("updated", int64(report.Updated))
 	s.summary.SetCounter("deleted", int64(report.Deleted))
 	s.summary.SetCounter("unmanaged", int64(report.Unmanaged))
-	s.summary.AddLinef("created=%d updated=%d deleted=%d unmanaged=%d",
-		report.Created, report.Updated, report.Deleted, report.Unmanaged)
+	s.summary.AddLinef("mode=%s managed=%d created=%d updated=%d deleted=%d unmanaged=%d",
+		mode, managed, report.Created, report.Updated, report.Deleted, report.Unmanaged)
 }
 
 func (s *Syncer) writeLine(format string, args ...any) {

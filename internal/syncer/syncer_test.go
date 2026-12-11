@@ -1318,8 +1318,8 @@ func TestCreateUpdatePruneLifecycle(t *testing.T) {
 		t.Fatalf("expected redacted secret diff and fixed_ip diff, got:\n%s", diffStr)
 	}
 
-	// Delete paths for remaining resource types via empty config + prune (devices stay intact).
-	sDel, err := syncer.New(mc, &config.Config{URL: "https://u", Site: "default"}, syncer.WithUpdate(true), syncer.WithPrune(true))
+	// Delete paths for remaining resource types via minimal managed config + prune (devices stay intact).
+	sDel, err := syncer.New(mc, &config.Config{URL: "https://u", Site: "default", FirewallGroups: cfg.FirewallGroups}, syncer.WithUpdate(true), syncer.WithPrune(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1453,10 +1453,10 @@ func TestSyncerErrorPaths(t *testing.T) {
 	}, syncer.WithUpdate(true)); err == nil {
 		t.Fatal("expected update error")
 	}
-	if err := runWith(&mockClient{deleteErr: errors.New("d"), groups: []unifi.FirewallGroup{{ID: "1", Name: "g"}}}, &config.Config{
-		URL: "https://u", Site: "default",
-	}, syncer.WithUpdate(true), syncer.WithPrune(true)); err == nil {
-		t.Fatal("expected delete error")
+	if err := runWith(&mockClient{deleteErr: errors.New("d"), groups: []unifi.FirewallGroup{{ID: "1", Name: "g"}, {ID: "2", Name: "keep", GroupType: "address-group"}}}, &config.Config{
+		URL: "https://u", Site: "default", FirewallGroups: []config.FirewallGroup{{Name: "keep", GroupType: "address-group"}},
+	}, syncer.WithUpdate(true), syncer.WithPrune(true)); err == nil || !strings.Contains(err.Error(), "delete firewall_group") {
+		t.Fatalf("expected delete error, got %v", err)
 	}
 
 	// Strict error on failed phase updates.
@@ -1667,6 +1667,57 @@ func TestFirewallPolicyOrderingAndDriftFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := sNoPolDrift.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Safety net refuses pruning when zero managed resources are configured.
+	sEmptyPrune, err := syncer.New(mc, &config.Config{URL: "https://unifi.local", Site: "default"}, syncer.WithUpdate(true), syncer.WithPrune(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sEmptyPrune.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "zero managed resources") {
+		t.Fatalf("expected empty-config prune guard error, got %v", err)
+	}
+
+	// Summary records apply mode cleanly without pruning.
+	sumApply := runSummary(t)
+	sApplyNoPrune, err := syncer.New(
+		&mockClient{dns: []unifi.DNSRecord{{ID: "d1", Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4", Enabled: true}}},
+		&config.Config{
+			URL:        "https://unifi.local",
+			Site:       "default",
+			DNSRecords: []config.DNSRecord{{Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4"}},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithSummary(sumApply),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sApplyNoPrune.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if sumApply.Snapshot().Counters["managed"] != 1 {
+		t.Fatalf("expected managed=1 counter, got %+v", sumApply.Snapshot().Counters)
+	}
+
+	// Summary records apply+delete-unmanaged mode cleanly when prune is active.
+	sumPrune := runSummary(t)
+	sApplyPrune, err := syncer.New(
+		&mockClient{dns: []unifi.DNSRecord{{ID: "d1", Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4", Enabled: true}}},
+		&config.Config{
+			URL:        "https://unifi.local",
+			Site:       "default",
+			DNSRecords: []config.DNSRecord{{Key: "a.dowhaus.com", RecordType: "A", Value: "1.2.3.4"}},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithPrune(true),
+		syncer.WithSummary(sumPrune),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sApplyPrune.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
