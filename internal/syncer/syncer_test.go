@@ -45,6 +45,7 @@ type mockClient struct {
 	listZoneErr        error
 	listNetErr         error
 	listPortProfileErr error
+	listUserGroupErr   error
 	listDeviceErr      error
 	listAPGroupErr     error
 	listRouteErr       error
@@ -395,7 +396,7 @@ func (m *mockClient) ListDevice(_ context.Context, _ string) ([]unifi.Device, er
 }
 
 func (m *mockClient) ListUserGroup(_ context.Context, _ string) ([]unifi.UserGroup, error) {
-	return slices.Clone(m.userGroups), nil
+	return slices.Clone(m.userGroups), m.listUserGroupErr
 }
 
 func (m *mockClient) CreateUserGroup(_ context.Context, _ string, d *unifi.UserGroup) (*unifi.UserGroup, error) {
@@ -1921,6 +1922,22 @@ func TestUserGroupAndWLANUserGroup(t *testing.T) {
 			{ID: "ug-extra", Name: "Extra", QOSRateMaxUp: 250},
 		},
 	}
+	var diffOut bytes.Buffer
+	sDiff, err := syncer.New(
+		mc,
+		&config.Config{URL: "https://unifi.local", Site: "default"},
+		syncer.WithDiff(true),
+		syncer.WithOutput(&diffOut),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sDiff.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diffOut.String(), "Extra") {
+		t.Fatalf("expected unmanaged user_group in diff output, got:\n%s", diffOut.String())
+	}
 	s, err := syncer.New(
 		mc,
 		&config.Config{
@@ -1929,6 +1946,12 @@ func TestUserGroupAndWLANUserGroup(t *testing.T) {
 			UserGroups: []config.UserGroup{
 				{Name: "Guest-Slow", QOSRateMaxUp: &up, QOSRateMaxDown: &down},
 				{Name: "Existing", QOSRateMaxUp: &up, QOSRateMaxDown: &down},
+			},
+			Networks: []config.Network{
+				{Name: "Isolated", UserGroup: &ugName},
+			},
+			Clients: []config.Client{
+				{MAC: "aa:bb:cc:dd:ee:10", UserGroup: &ugName},
 			},
 			WLANs: []config.WLAN{
 				{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &ugName},
@@ -1946,19 +1969,62 @@ func TestUserGroupAndWLANUserGroup(t *testing.T) {
 	}
 
 	missingUG := "Missing-UG"
-	sErr, err := syncer.New(
-		&mockClient{networks: []unifi.Network{{ID: "net1", Name: "Isolated"}}},
-		&config.Config{
-			URL:   "https://unifi.local",
-			Site:  "default",
-			WLANs: []config.WLAN{{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &missingUG}},
+	errCases := []struct {
+		name string
+		mc   *mockClient
+		cfg  *config.Config
+	}{
+		{
+			name: "list user groups error",
+			mc:   &mockClient{listUserGroupErr: errors.New("list ug failed")},
+			cfg:  &config.Config{URL: "https://unifi.local", Site: "default"},
 		},
-		syncer.WithOutput(new(bytes.Buffer)),
-	)
-	if err != nil {
-		t.Fatal(err)
+		{
+			name: "create user group error",
+			mc:   &mockClient{createErr: errors.New("create ug failed")},
+			cfg: &config.Config{
+				URL:        "https://unifi.local",
+				Site:       "default",
+				UserGroups: []config.UserGroup{{Name: "Guest-Slow", QOSRateMaxUp: &up}},
+			},
+		},
+		{
+			name: "network unknown user_group",
+			mc:   &mockClient{},
+			cfg: &config.Config{
+				URL:      "https://unifi.local",
+				Site:     "default",
+				Networks: []config.Network{{Name: "Isolated", UserGroup: &missingUG}},
+			},
+		},
+		{
+			name: "client unknown user_group",
+			mc:   &mockClient{},
+			cfg: &config.Config{
+				URL:     "https://unifi.local",
+				Site:    "default",
+				Clients: []config.Client{{MAC: "aa:bb:cc:dd:ee:10", UserGroup: &missingUG}},
+			},
+		},
+		{
+			name: "wlan unknown user_group",
+			mc:   &mockClient{networks: []unifi.Network{{ID: "net1", Name: "Isolated"}}},
+			cfg: &config.Config{
+				URL:   "https://unifi.local",
+				Site:  "default",
+				WLANs: []config.WLAN{{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &missingUG}},
+			},
+		},
 	}
-	if err := sErr.Run(t.Context()); err == nil {
-		t.Fatal("expected unknown user_group error")
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sErr, err := syncer.New(tc.mc, tc.cfg, syncer.WithUpdate(true), syncer.WithOutput(new(bytes.Buffer)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sErr.Run(t.Context()); err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+		})
 	}
 }

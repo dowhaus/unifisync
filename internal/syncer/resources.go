@@ -132,6 +132,7 @@ func (s *Syncer) networkSpec(st *controllerState) resourceSpec[config.Network, u
 				MDNSEnabled:           new(l.MdnsEnabled),
 				IGMPSnooping:          new(l.IGMPSnooping),
 				FirewallZone:          strPtrName(l.FirewallZoneID, st.zoneNameByID),
+				UserGroup:             strPtrName(l.UserGroupID, st.userGroupNameByID),
 			})
 		},
 		buildNew: func(c config.Network) (*unifi.Network, error) {
@@ -180,6 +181,13 @@ func applyNetworkConfig(c config.Network, l *unifi.Network, st *controllerState)
 		}
 		diffPtr(&diffs, "firewall_zone", &zoneID, &l.FirewallZoneID, false)
 	}
+	if c.UserGroup != nil {
+		ugID, err := resolveID("user_group", *c.UserGroup, st.userGroupIDByName)
+		if err != nil {
+			return nil, err
+		}
+		diffPtr(&diffs, "user_group", &ugID, &l.UserGroupID, false)
+	}
 	return diffs, nil
 }
 
@@ -224,6 +232,7 @@ func (s *Syncer) clientSpec(st *controllerState) resourceSpec[config.Client, uni
 				VirtualNetworkOverride:       strPtrName(l.VirtualNetworkOverrideID, st.netNameByID),
 				FixedAPEnabled:               boolPtrIfTrue(l.FixedApEnabled),
 				FixedAPMAC:                   strPtrIfNonEmpty(strings.ToLower(l.FixedApMAC)),
+				UserGroup:                    strPtrName(l.UserGroupID, st.userGroupNameByID),
 			})
 		},
 		buildNew: func(c config.Client) (*unifi.User, error) {
@@ -267,6 +276,13 @@ func applyClientConfig(c config.Client, l *unifi.User, st *controllerState) ([]s
 	if c.FixedAPMAC != nil {
 		norm := strings.ToLower(strings.TrimSpace(*c.FixedAPMAC))
 		diffPtr(&diffs, "fixed_ap_mac", &norm, &l.FixedApMAC, false)
+	}
+	if c.UserGroup != nil {
+		ugID, err := resolveID("user_group", *c.UserGroup, st.userGroupIDByName)
+		if err != nil {
+			return nil, err
+		}
+		diffPtr(&diffs, "user_group", &ugID, &l.UserGroupID, false)
 	}
 	return diffs, nil
 }
@@ -323,12 +339,13 @@ func applyDNSFields(c config.DNSRecord, l *unifi.DNSRecord) []string {
 
 func (s *Syncer) userGroupSpec(st *controllerState) resourceSpec[config.UserGroup, unifi.UserGroup] {
 	return resourceSpec[config.UserGroup, unifi.UserGroup]{
-		kind:     "user_group",
-		list:     func(ctx context.Context) ([]unifi.UserGroup, error) { return s.client.ListUserGroup(ctx, s.cfg.Site) },
-		keyCfg:   func(c config.UserGroup) string { return c.Name },
-		keyLive:  func(l unifi.UserGroup) string { return l.Name },
-		idLive:   func(l unifi.UserGroup) string { return l.ID },
-		isSystem: func(l unifi.UserGroup) bool { return l.NoDelete },
+		kind:      "user_group",
+		list:      func(ctx context.Context) ([]unifi.UserGroup, error) { return s.client.ListUserGroup(ctx, s.cfg.Site) },
+		keyCfg:    func(c config.UserGroup) string { return c.Name },
+		keyLive:   func(l unifi.UserGroup) string { return l.Name },
+		idLive:    func(l unifi.UserGroup) string { return l.ID },
+		isSystem:  func(l unifi.UserGroup) bool { return l.Hidden || l.NoDelete },
+		canDelete: func(l unifi.UserGroup) bool { return !l.Hidden && !l.NoDelete },
 		buildNew: func(c config.UserGroup) (*unifi.UserGroup, error) {
 			u := &unifi.UserGroup{Name: c.Name}
 			applyUserGroupFields(c, u)

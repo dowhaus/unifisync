@@ -190,6 +190,9 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 			return err
 		}
 	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.userGroupSpec(st), s.cfg.UserGroups); err != nil {
+		return err
+	}
 	if err := s.runPhase(ctx, report, &allDeletes, s.networkSpec(st), s.cfg.Networks); err != nil {
 		return err
 	}
@@ -221,9 +224,6 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 		return err
 	}
 	if err := s.runPhase(ctx, report, &allDeletes, s.dnsSpec(), s.cfg.DNSRecords); err != nil {
-		return err
-	}
-	if err := s.runPhase(ctx, report, &allDeletes, s.userGroupSpec(st), s.cfg.UserGroups); err != nil {
 		return err
 	}
 	if err := s.runPhase(ctx, report, &allDeletes, s.wlanSpec(st), s.cfg.WLANs); err != nil {

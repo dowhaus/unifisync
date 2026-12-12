@@ -68,6 +68,7 @@ type Network struct {
 	MDNSEnabled           *bool    `json:"mdns_enabled,omitempty" yaml:"mdns_enabled,omitempty"`
 	IGMPSnooping          *bool    `json:"igmp_snooping,omitempty" yaml:"igmp_snooping,omitempty"`
 	FirewallZone          *string  `json:"firewall_zone,omitempty" yaml:"firewall_zone,omitempty"`
+	UserGroup             *string  `json:"user_group,omitempty" yaml:"user_group,omitempty"`
 }
 
 // Client declares a UniFi known client, static DHCP reservation, or local DNS override.
@@ -85,6 +86,7 @@ type Client struct {
 	VirtualNetworkOverride       *string `json:"virtual_network_override,omitempty" yaml:"virtual_network_override,omitempty"`
 	FixedAPEnabled               *bool   `json:"fixed_ap_enabled,omitempty" yaml:"fixed_ap_enabled,omitempty"`
 	FixedAPMAC                   *string `json:"fixed_ap_mac,omitempty" yaml:"fixed_ap_mac,omitempty"`
+	UserGroup                    *string `json:"user_group,omitempty" yaml:"user_group,omitempty"`
 }
 
 // DNSRecord declares a UniFi static local DNS record.
