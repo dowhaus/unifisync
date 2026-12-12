@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/dowhaus/unifisync/compare/v0.3.2...v0.4.0) (2026-12-12)
+
+
+### Features
+
+* **qos:** add user_groups and v2 traffic_rules bandwidth limits ([#18](https://github.com/dowhaus/unifisync/issues/18)) ([d731f3f](https://github.com/dowhaus/unifisync/commit/d731f3f555c2cb65825ea29239ebea9d0f797bb9))
+
+
+### Bug Fixes
+
+* **device:** send minimal device patch via Put and log debug payload ([#17](https://github.com/dowhaus/unifisync/issues/17)) ([7e81c57](https://github.com/dowhaus/unifisync/commit/7e81c5730b9f5dd1c163bae336a9e582ccb482cc))
+
 ## [0.3.2](https://github.com/dowhaus/unifisync/compare/v0.3.1...v0.3.2) (2026-12-12)
 
 
