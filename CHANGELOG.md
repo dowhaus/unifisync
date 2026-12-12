@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/dowhaus/unifisync/compare/v0.3.0...v0.3.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/dowhaus/apprun to v0.7.2 ([#14](https://github.com/dowhaus/unifisync/issues/14)) ([eaa9068](https://github.com/dowhaus/unifisync/commit/eaa9068d05e4d66c7612bc45cd3c7cfdd11c91ce))
+* **protect:** normalize live MAC addresses before matching ([#12](https://github.com/dowhaus/unifisync/issues/12)) ([bd496cf](https://github.com/dowhaus/unifisync/commit/bd496cf4d1ca48b3e34f33a8beb8fe3fecc44cf6))
+
 ## [0.3.0](https://github.com/dowhaus/unifisync/compare/v0.2.0...v0.3.0) (2026-12-11)
 
 
