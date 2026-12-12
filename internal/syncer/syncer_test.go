@@ -740,6 +740,7 @@ func richMockController() *mockClient {
 				FanModeOverride:            "quiet",
 				JumboframeEnabled:          true,
 				FlowctrlEnabled:            true,
+				Type:                       "uap",
 				BandsteeringMode:           "prefer_5g",
 				PortOverrides: []unifi.DevicePortOverrides{
 					{PortIDX: 2, Name: "Port2", PoeMode: "auto"},
