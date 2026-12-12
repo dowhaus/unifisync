@@ -453,8 +453,13 @@ func (m *mockClient) Post(_ context.Context, apiPath string, reqBody any, respBo
 		}
 		m.trafficRules = append(m.trafficRules, item)
 		if respBody != nil {
-			out, _ := json.Marshal(item)
-			_ = json.Unmarshal(out, respBody)
+			out, err := json.Marshal(item)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(out, respBody); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
