@@ -740,6 +740,7 @@ func richMockController() *mockClient {
 				FanModeOverride:            "quiet",
 				JumboframeEnabled:          true,
 				FlowctrlEnabled:            true,
+				Type:                       "uap",
 				BandsteeringMode:           "prefer_5g",
 				PortOverrides: []unifi.DevicePortOverrides{
 					{PortIDX: 2, Name: "Port2", PoeMode: "auto"},
@@ -1749,5 +1750,27 @@ func TestProtectNormalizeLiveMACFallback(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "invalid-mac") {
 		t.Fatalf("expected fallback lowercased mac in output, got:\n%s", out.String())
+	}
+}
+
+func TestUpdateUAPBandsteering(t *testing.T) {
+	mc := &mockClient{
+		devices: []unifi.Device{{ID: "ap1", MAC: "aa:bb:cc:dd:ee:01", Adopted: true, Type: "uap"}},
+	}
+	s, err := syncer.New(
+		mc,
+		&config.Config{
+			URL:     "https://unifi.local",
+			Site:    "default",
+			Devices: []config.Device{{MAC: "aa:bb:cc:dd:ee:01", BandsteeringMode: "prefer_5g"}},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
