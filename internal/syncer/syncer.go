@@ -232,6 +232,9 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 	if err := s.runPhase(ctx, report, &allDeletes, s.portForwardSpec(st), s.cfg.PortForwards); err != nil {
 		return err
 	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.trafficRuleSpec(st), s.cfg.TrafficRules); err != nil {
+		return err
+	}
 	policyIndices, err := config.ResolveFirewallPolicyIndices(s.cfg.FirewallPolicies)
 	if err != nil {
 		return err
@@ -468,7 +471,7 @@ func (s *Syncer) renderDriftSnapshot(report *DriftReport) {
 func managedResourceCount(cfg *config.Config) int {
 	n := len(cfg.FirewallGroups) + len(cfg.FirewallZones) + len(cfg.Networks) +
 		len(cfg.Clients) + len(cfg.DNSRecords) + len(cfg.UserGroups) + len(cfg.WLANs) +
-		len(cfg.PortForwards) + len(cfg.FirewallPolicies) + len(cfg.PortProfiles) +
+		len(cfg.PortForwards) + len(cfg.TrafficRules) + len(cfg.FirewallPolicies) + len(cfg.PortProfiles) +
 		len(cfg.Devices) + len(cfg.APGroups) + len(cfg.Routes)
 	if cfg.SiteSettings != nil {
 		n++

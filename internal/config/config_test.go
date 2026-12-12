@@ -348,4 +348,11 @@ func TestUserGroupsValidation(t *testing.T) {
 	if _, err := config.LoadFromAppConfOrFile(ac, "", nil, nil); err == nil {
 		t.Fatal("expected duplicate user_groups validation error")
 	}
+
+	acTR := appconf.New()
+	acTR.Set("url", "https://u", appconf.SourceFile)
+	acTR.Set("traffic_rules", []map[string]any{{"description": "Cap"}, {"description": "Cap"}}, appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(acTR, "", nil, nil); err == nil {
+		t.Fatal("expected duplicate traffic_rules validation error")
+	}
 }

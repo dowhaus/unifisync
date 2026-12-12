@@ -39,6 +39,7 @@ type Config struct {
 	UserGroups       []UserGroup      `json:"user_groups,omitempty" yaml:"user_groups,omitempty"`
 	WLANs            []WLAN           `json:"wlans,omitempty" yaml:"wlans,omitempty"`
 	PortForwards     []PortForward    `json:"port_forwards,omitempty" yaml:"port_forwards,omitempty"`
+	TrafficRules     []TrafficRule    `json:"traffic_rules,omitempty" yaml:"traffic_rules,omitempty"`
 	FirewallPolicies []FirewallPolicy `json:"firewall_policies,omitempty" yaml:"firewall_policies,omitempty"`
 	PortProfiles     []PortProfile    `json:"port_profiles,omitempty" yaml:"port_profiles,omitempty"`
 	Devices          []Device         `json:"devices,omitempty" yaml:"devices,omitempty"`
@@ -134,6 +135,30 @@ type UserGroup struct {
 	Name           string `json:"name,omitempty" yaml:"name,omitempty"`
 	QOSRateMaxDown *int   `json:"qos_rate_max_down,omitempty" yaml:"qos_rate_max_down,omitempty"`
 	QOSRateMaxUp   *int   `json:"qos_rate_max_up,omitempty" yaml:"qos_rate_max_up,omitempty"`
+}
+
+// TrafficRule declares a UniFi v2 traffic management / bandwidth limit rule.
+type TrafficRule struct {
+	Description    string              `json:"description" yaml:"description"`
+	Enabled        *bool               `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Action         string              `json:"action,omitempty" yaml:"action,omitempty"`
+	MatchingTarget string              `json:"matching_target,omitempty" yaml:"matching_target,omitempty"`
+	TargetDevices  []TrafficRuleTarget `json:"target_devices,omitempty" yaml:"target_devices,omitempty"`
+	BandwidthLimit *BandwidthLimit     `json:"bandwidth_limit,omitempty" yaml:"bandwidth_limit,omitempty"`
+}
+
+// TrafficRuleTarget identifies a network, client MAC, or all clients matched by a traffic rule.
+type TrafficRuleTarget struct {
+	Type      string `json:"type" yaml:"type"`
+	Network   string `json:"network,omitempty" yaml:"network,omitempty"`
+	ClientMAC string `json:"client_mac,omitempty" yaml:"client_mac,omitempty"`
+}
+
+// BandwidthLimit configures download and upload speed limits in kbps on a traffic rule.
+type BandwidthLimit struct {
+	Enabled           *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	DownloadLimitKbps *int  `json:"download_limit_kbps,omitempty" yaml:"download_limit_kbps,omitempty"`
+	UploadLimitKbps   *int  `json:"upload_limit_kbps,omitempty" yaml:"upload_limit_kbps,omitempty"`
 }
 
 // PortForward declares a UniFi WAN port forwarding rule.
@@ -643,6 +668,11 @@ func (c *Config) validate() error {
 	}
 	if err := checkUnique("port_forwards", c.PortForwards, func(p PortForward) (string, error) {
 		return requireName(p.Name)
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("traffic_rules", c.TrafficRules, func(r TrafficRule) (string, error) {
+		return requireName(r.Description)
 	}); err != nil {
 		return err
 	}

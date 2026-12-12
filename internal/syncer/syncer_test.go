@@ -31,6 +31,7 @@ type mockClient struct {
 	dns          []unifi.DNSRecord
 	wlans        []unifi.WLAN
 	forwards     []unifi.PortForward
+	trafficRules []map[string]any
 	policies     []unifi.FirewallZonePolicy
 
 	mdnsSetting         unifi.SettingMdns
@@ -53,6 +54,7 @@ type mockClient struct {
 	listDNSErr         error
 	listWLANErr        error
 	listFwdErr         error
+	listTrafficRuleErr error
 	listPolicyErr      error
 
 	getSettingErr    string
@@ -62,8 +64,11 @@ type mockClient struct {
 	updateErr error
 	deleteErr error
 
-	lastPutPath string
-	lastPutJSON string
+	lastPutPath  string
+	lastPutJSON  string
+	lastPostPath string
+	lastPostJSON string
+	deletedPaths []string
 
 	failGroupListOnCall       int
 	groupListCalls            int
@@ -420,7 +425,42 @@ func (m *mockClient) DeleteUserGroup(_ context.Context, _ string, _ string) erro
 	return m.deleteErr
 }
 
-func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, _ any) error {
+func (m *mockClient) Get(_ context.Context, _ string, _ any, respBody any) error {
+	if m.listTrafficRuleErr != nil {
+		return m.listTrafficRuleErr
+	}
+	b, err := json.Marshal(m.trafficRules)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, respBody)
+}
+
+func (m *mockClient) Post(_ context.Context, apiPath string, reqBody any, respBody any) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	b, err := json.Marshal(reqBody)
+	if err != nil {
+		return err
+	}
+	m.lastPostPath = apiPath
+	m.lastPostJSON = string(b)
+	var item map[string]any
+	if err := json.Unmarshal(b, &item); err == nil {
+		if _, ok := item["_id"]; !ok {
+			item["_id"] = "tr-new"
+		}
+		m.trafficRules = append(m.trafficRules, item)
+		if respBody != nil {
+			out, _ := json.Marshal(item)
+			_ = json.Unmarshal(out, respBody)
+		}
+	}
+	return nil
+}
+
+func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, respBody any) error {
 	if m.updateErr != nil {
 		return m.updateErr
 	}
@@ -430,6 +470,9 @@ func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, _ any) 
 	}
 	m.lastPutPath = apiPath
 	m.lastPutJSON = string(b)
+	if respBody != nil {
+		_ = json.Unmarshal(b, respBody)
+	}
 	var d unifi.Device
 	if err := json.Unmarshal(b, &d); err == nil && d.ID != "" {
 		for i := range m.devices {
@@ -438,6 +481,14 @@ func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, _ any) 
 			}
 		}
 	}
+	return nil
+}
+
+func (m *mockClient) Delete(_ context.Context, apiPath string, _ any, _ any) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	m.deletedPaths = append(m.deletedPaths, apiPath)
 	return nil
 }
 
@@ -2013,6 +2064,170 @@ func TestUserGroupAndWLANUserGroup(t *testing.T) {
 				URL:   "https://unifi.local",
 				Site:  "default",
 				WLANs: []config.WLAN{{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &missingUG}},
+			},
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sErr, err := syncer.New(tc.mc, tc.cfg, syncer.WithUpdate(true), syncer.WithOutput(new(bytes.Buffer)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sErr.Run(t.Context()); err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+		})
+	}
+}
+
+func TestTrafficRules(t *testing.T) {
+	enabled := true
+	down := 100000
+	up := 2000
+	mc := &mockClient{
+		networks: []unifi.Network{{ID: "net-stream", Name: "Streaming"}},
+		trafficRules: []map[string]any{
+			{
+				"_id":             "tr-existing",
+				"description":     "Update Me",
+				"enabled":         true,
+				"action":          "ALLOW",
+				"matching_target": "INTERNET",
+				"target_devices":  []map[string]any{{"type": "NETWORK", "network_id": "net-stream"}},
+			},
+			{
+				"_id":             "tr-extra",
+				"description":     "Unmanaged Rule",
+				"enabled":         true,
+				"action":          "ALLOW",
+				"matching_target": "INTERNET",
+				"target_devices": []map[string]any{
+					{"type": "NETWORK", "network_id": "net-stream"},
+					{"type": "NETWORK", "network_id": "net-unknown-id"},
+					{"type": "CLIENT", "client_mac": "AA:BB:CC:DD:EE:FF"},
+				},
+				"bandwidth_limit": map[string]any{
+					"enabled":             true,
+					"download_limit_kbps": 50000,
+					"upload_limit_kbps":   1000,
+				},
+			},
+		},
+	}
+
+	var diffOut bytes.Buffer
+	sDiff, err := syncer.New(
+		mc,
+		&config.Config{URL: "https://unifi.local", Site: "default"},
+		syncer.WithDiff(true),
+		syncer.WithOutput(&diffOut),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sDiff.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diffOut.String(), "Unmanaged Rule") || !strings.Contains(diffOut.String(), "net-unknown-id") {
+		t.Fatalf("expected unmanaged traffic rule in diff output, got:\n%s", diffOut.String())
+	}
+
+	s, err := syncer.New(
+		mc,
+		&config.Config{
+			URL:  "https://unifi.local",
+			Site: "default",
+			TrafficRules: []config.TrafficRule{
+				{
+					Description:    "Limit Streaming VLAN Upload",
+					Enabled:        &enabled,
+					Action:         "ALLOW",
+					MatchingTarget: "INTERNET",
+					TargetDevices: []config.TrafficRuleTarget{
+						{Type: "NETWORK", Network: "Streaming"},
+					},
+					BandwidthLimit: &config.BandwidthLimit{
+						Enabled:           &enabled,
+						DownloadLimitKbps: &down,
+						UploadLimitKbps:   &up,
+					},
+				},
+				{
+					Description: "Update Me",
+					TargetDevices: []config.TrafficRuleTarget{
+						{Type: "CLIENT", ClientMAC: "AA:BB:CC:DD:EE:01"},
+					},
+					BandwidthLimit: &config.BandwidthLimit{
+						Enabled:         &enabled,
+						UploadLimitKbps: &up,
+					},
+				},
+			},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithPrune(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if mc.lastPostPath != "/proxy/network/v2/api/site/default/trafficrules" {
+		t.Fatalf("unexpected POST path: %q", mc.lastPostPath)
+	}
+	if !strings.Contains(mc.lastPostJSON, `"network_id":"net-stream"`) || !strings.Contains(mc.lastPostJSON, `"upload_limit_kbps":2000`) {
+		t.Fatalf("unexpected POST payload: %s", mc.lastPostJSON)
+	}
+	if mc.lastPutPath != "/proxy/network/v2/api/site/default/trafficrules/tr-existing" {
+		t.Fatalf("unexpected PUT path: %q", mc.lastPutPath)
+	}
+	if !slices.Contains(mc.deletedPaths, "/proxy/network/v2/api/site/default/trafficrules/tr-extra") {
+		t.Fatalf("expected tr-extra to be pruned, got deletedPaths=%v", mc.deletedPaths)
+	}
+
+	errCases := []struct {
+		name string
+		mc   *mockClient
+		cfg  *config.Config
+	}{
+		{
+			name: "list traffic rules error",
+			mc:   &mockClient{listTrafficRuleErr: errors.New("list tr failed")},
+			cfg:  &config.Config{URL: "https://unifi.local", Site: "default"},
+		},
+		{
+			name: "create traffic rule error",
+			mc:   &mockClient{createErr: errors.New("create tr failed")},
+			cfg: &config.Config{
+				URL:          "https://unifi.local",
+				Site:         "default",
+				TrafficRules: []config.TrafficRule{{Description: "New Rule"}},
+			},
+		},
+		{
+			name: "update traffic rule error",
+			mc: &mockClient{
+				trafficRules: []map[string]any{{"_id": "tr1", "description": "Existing", "enabled": true}},
+				updateErr:    errors.New("update tr failed"),
+			},
+			cfg: &config.Config{
+				URL:          "https://unifi.local",
+				Site:         "default",
+				TrafficRules: []config.TrafficRule{{Description: "Existing", Action: "BLOCK"}},
+			},
+		},
+		{
+			name: "unknown network on create",
+			mc:   &mockClient{},
+			cfg: &config.Config{
+				URL:  "https://unifi.local",
+				Site: "default",
+				TrafficRules: []config.TrafficRule{{
+					Description:   "Bad Net",
+					TargetDevices: []config.TrafficRuleTarget{{Type: "NETWORK", Network: "MissingNet"}},
+				}},
 			},
 		},
 	}
