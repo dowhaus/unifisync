@@ -198,6 +198,22 @@ func applyPortProfileConfig(c config.PortProfile, l *unifi.PortProfile, st *cont
 	return diffs, nil
 }
 
+type devicePatch struct {
+	ID                         string                      `json:"_id,omitempty"`
+	MAC                        string                      `json:"mac,omitempty"`
+	SiteID                     string                      `json:"site_id,omitempty"`
+	Name                       string                      `json:"name,omitempty"`
+	Disabled                   bool                        `json:"disabled,omitempty"`
+	LedOverride                string                      `json:"led_override,omitempty"`
+	LedOverrideColor           string                      `json:"led_override_color,omitempty"`
+	LedOverrideColorBrightness int                         `json:"led_override_color_brightness,omitempty"`
+	FanModeOverride            string                      `json:"fan_mode_override,omitempty"`
+	JumboframeEnabled          bool                        `json:"jumboframe_enabled,omitempty"`
+	FlowctrlEnabled            bool                        `json:"flowctrl_enabled,omitempty"`
+	BandsteeringMode           string                      `json:"bandsteering_mode,omitempty"`
+	PortOverrides              []unifi.DevicePortOverrides `json:"port_overrides,omitempty"`
+}
+
 func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *controllerState) error {
 	spec := resourceSpec[config.Device, unifi.Device]{
 		kind:     "device",
@@ -209,7 +225,7 @@ func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *
 			return nil, fmt.Errorf("hardware device %s is not adopted in UniFi", c.MAC)
 		},
 		update: func(ctx context.Context, d *unifi.Device) (*unifi.Device, error) {
-			patch := &unifi.Device{
+			patch := devicePatch{
 				ID:                         d.ID,
 				MAC:                        d.MAC,
 				SiteID:                     d.SiteID,
@@ -231,7 +247,10 @@ func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *
 					slog.Debug("updating device", "id", patch.ID, "mac", patch.MAC, "type", d.Type, "payload", string(payload))
 				}
 			}
-			return s.client.UpdateDevice(ctx, s.cfg.Site, patch)
+			if err := s.client.Put(ctx, fmt.Sprintf("s/%s/rest/device/%s", s.cfg.Site, d.ID), patch, nil); err != nil {
+				return nil, err
+			}
+			return d, nil
 		},
 		addUnmanaged: func(dst *config.Config, l unifi.Device) {
 			overrides := make([]config.DevicePortOverride, 0, len(l.PortOverrides))
