@@ -316,3 +316,27 @@ func TestResolveFirewallPolicyIndices(t *testing.T) {
 		t.Fatalf("expected ordering validation error, got %v", err)
 	}
 }
+
+func TestNormalizeMAC(t *testing.T) {
+	tests := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{raw: "68:D7:9A:E1:7B:E0", want: "68:d7:9a:e1:7b:e0"},
+		{raw: "68D79AE17BE0", want: "68:d7:9a:e1:7b:e0"},
+		{raw: "68d79ae17be0", want: "68:d7:9a:e1:7b:e0"},
+		{raw: "68D79AE17BZZ", wantErr: true},
+		{raw: "invalid", wantErr: true},
+	}
+	for _, tc := range tests {
+		got, err := config.NormalizeMAC(tc.raw)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("NormalizeMAC(%q) err=%v, wantErr=%v", tc.raw, err, tc.wantErr)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("NormalizeMAC(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
