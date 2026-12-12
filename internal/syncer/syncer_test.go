@@ -1725,3 +1725,29 @@ func TestFirewallPolicyOrderingAndDriftFormat(t *testing.T) {
 type errWriter struct{}
 
 func (errWriter) Write([]byte) (int, error) { return 0, errors.New("write err") }
+
+func TestProtectNormalizeLiveMACFallback(t *testing.T) {
+	var out bytes.Buffer
+	s, err := syncer.New(
+		&mockClient{},
+		&config.Config{
+			URL:     "https://unifi.local",
+			Site:    "default",
+			Protect: &config.ProtectConfig{URL: "https://protect.local"},
+		},
+		syncer.WithProtectClient(&mockProtectClient{
+			cameras: []protect.Camera{{ID: "c1", MAC: "INVALID-MAC", Name: "Cam"}},
+		}),
+		syncer.WithDiff(true),
+		syncer.WithOutput(&out),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "invalid-mac") {
+		t.Fatalf("expected fallback lowercased mac in output, got:\n%s", out.String())
+	}
+}
