@@ -31,7 +31,16 @@ type Client interface {
 	DeletePortProfile(ctx context.Context, site string, id string) error
 
 	ListDevice(ctx context.Context, site string) ([]unifi.Device, error)
+
+	Get(ctx context.Context, apiPath string, reqBody any, respBody any) error
+	Post(ctx context.Context, apiPath string, reqBody any, respBody any) error
 	Put(ctx context.Context, apiPath string, reqBody any, respBody any) error
+	Delete(ctx context.Context, apiPath string, reqBody any, respBody any) error
+
+	ListUserGroup(ctx context.Context, site string) ([]unifi.UserGroup, error)
+	CreateUserGroup(ctx context.Context, site string, d *unifi.UserGroup) (*unifi.UserGroup, error)
+	UpdateUserGroup(ctx context.Context, site string, d *unifi.UserGroup) (*unifi.UserGroup, error)
+	DeleteUserGroup(ctx context.Context, site string, id string) error
 
 	ListAPGroup(ctx context.Context, site string) ([]unifi.APGroup, error)
 	CreateAPGroup(ctx context.Context, site string, d *unifi.APGroup) (*unifi.APGroup, error)

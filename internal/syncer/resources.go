@@ -132,6 +132,7 @@ func (s *Syncer) networkSpec(st *controllerState) resourceSpec[config.Network, u
 				MDNSEnabled:           new(l.MdnsEnabled),
 				IGMPSnooping:          new(l.IGMPSnooping),
 				FirewallZone:          strPtrName(l.FirewallZoneID, st.zoneNameByID),
+				UserGroup:             strPtrName(l.UserGroupID, st.userGroupNameByID),
 			})
 		},
 		buildNew: func(c config.Network) (*unifi.Network, error) {
@@ -180,6 +181,13 @@ func applyNetworkConfig(c config.Network, l *unifi.Network, st *controllerState)
 		}
 		diffPtr(&diffs, "firewall_zone", &zoneID, &l.FirewallZoneID, false)
 	}
+	if c.UserGroup != nil {
+		ugID, err := resolveID("user_group", *c.UserGroup, st.userGroupIDByName)
+		if err != nil {
+			return nil, err
+		}
+		diffPtr(&diffs, "user_group", &ugID, &l.UserGroupID, false)
+	}
 	return diffs, nil
 }
 
@@ -224,6 +232,7 @@ func (s *Syncer) clientSpec(st *controllerState) resourceSpec[config.Client, uni
 				VirtualNetworkOverride:       strPtrName(l.VirtualNetworkOverrideID, st.netNameByID),
 				FixedAPEnabled:               boolPtrIfTrue(l.FixedApEnabled),
 				FixedAPMAC:                   strPtrIfNonEmpty(strings.ToLower(l.FixedApMAC)),
+				UserGroup:                    strPtrName(l.UserGroupID, st.userGroupNameByID),
 			})
 		},
 		buildNew: func(c config.Client) (*unifi.User, error) {
@@ -267,6 +276,13 @@ func applyClientConfig(c config.Client, l *unifi.User, st *controllerState) ([]s
 	if c.FixedAPMAC != nil {
 		norm := strings.ToLower(strings.TrimSpace(*c.FixedAPMAC))
 		diffPtr(&diffs, "fixed_ap_mac", &norm, &l.FixedApMAC, false)
+	}
+	if c.UserGroup != nil {
+		ugID, err := resolveID("user_group", *c.UserGroup, st.userGroupIDByName)
+		if err != nil {
+			return nil, err
+		}
+		diffPtr(&diffs, "user_group", &ugID, &l.UserGroupID, false)
 	}
 	return diffs, nil
 }
@@ -321,6 +337,52 @@ func applyDNSFields(c config.DNSRecord, l *unifi.DNSRecord) []string {
 	return diffs
 }
 
+func (s *Syncer) userGroupSpec(st *controllerState) resourceSpec[config.UserGroup, unifi.UserGroup] {
+	return resourceSpec[config.UserGroup, unifi.UserGroup]{
+		kind:      "user_group",
+		list:      func(ctx context.Context) ([]unifi.UserGroup, error) { return s.client.ListUserGroup(ctx, s.cfg.Site) },
+		keyCfg:    func(c config.UserGroup) string { return c.Name },
+		keyLive:   func(l unifi.UserGroup) string { return l.Name },
+		idLive:    func(l unifi.UserGroup) string { return l.ID },
+		isSystem:  func(l unifi.UserGroup) bool { return l.Hidden || l.NoDelete },
+		canDelete: func(l unifi.UserGroup) bool { return !l.Hidden && !l.NoDelete },
+		buildNew: func(c config.UserGroup) (*unifi.UserGroup, error) {
+			u := &unifi.UserGroup{Name: c.Name}
+			applyUserGroupFields(c, u)
+			return u, nil
+		},
+		apply: func(c config.UserGroup, l *unifi.UserGroup) ([]string, error) {
+			return applyUserGroupFields(c, l), nil
+		},
+		create: func(ctx context.Context, d *unifi.UserGroup) (*unifi.UserGroup, error) {
+			created, err := s.client.CreateUserGroup(ctx, s.cfg.Site, d)
+			if err == nil && created != nil {
+				st.userGroupIDByName[created.Name] = created.ID
+				st.userGroupNameByID[created.ID] = created.Name
+			}
+			return created, err
+		},
+		update: func(ctx context.Context, d *unifi.UserGroup) (*unifi.UserGroup, error) {
+			return s.client.UpdateUserGroup(ctx, s.cfg.Site, d)
+		},
+		delete: func(ctx context.Context, id string) error { return s.client.DeleteUserGroup(ctx, s.cfg.Site, id) },
+		addUnmanaged: func(dst *config.Config, l unifi.UserGroup) {
+			dst.UserGroups = append(dst.UserGroups, config.UserGroup{
+				Name:           l.Name,
+				QOSRateMaxDown: intPtrIfNonZero(l.QOSRateMaxDown),
+				QOSRateMaxUp:   intPtrIfNonZero(l.QOSRateMaxUp),
+			})
+		},
+	}
+}
+
+func applyUserGroupFields(c config.UserGroup, l *unifi.UserGroup) []string {
+	var diffs []string
+	diffPtr(&diffs, "qos_rate_max_down", c.QOSRateMaxDown, &l.QOSRateMaxDown, false)
+	diffPtr(&diffs, "qos_rate_max_up", c.QOSRateMaxUp, &l.QOSRateMaxUp, false)
+	return diffs
+}
+
 func (s *Syncer) wlanSpec(st *controllerState) resourceSpec[config.WLAN, unifi.WLAN] {
 	return resourceSpec[config.WLAN, unifi.WLAN]{
 		kind:      "wlan",
@@ -367,6 +429,7 @@ func (s *Syncer) wlanSpec(st *controllerState) resourceSpec[config.WLAN, unifi.W
 				MACFilterPolicy:         l.MACFilterPolicy,
 				MACFilterList:           config.SortedUnique(l.MACFilterList),
 				MDNSProxyMode:           l.MdnsProxyMode,
+				UserGroup:               strPtrName(l.UserGroupID, st.userGroupNameByID),
 			})
 		},
 		buildNew: func(c config.WLAN) (*unifi.WLAN, error) {
@@ -418,6 +481,13 @@ func applyWLANConfig(c config.WLAN, l *unifi.WLAN, st *controllerState, secretFn
 	diffRequiredString(&diffs, "mac_filter_policy", c.MACFilterPolicy, &l.MACFilterPolicy)
 	diffStringSlice(&diffs, "mac_filter_list", c.MACFilterList, &l.MACFilterList)
 	diffRequiredString(&diffs, "mdns_proxy_mode", c.MDNSProxyMode, &l.MdnsProxyMode)
+	if c.UserGroup != nil {
+		id, err := resolveID("user_group", *c.UserGroup, st.userGroupIDByName)
+		if err != nil {
+			return nil, err
+		}
+		diffPtr(&diffs, "user_group", &id, &l.UserGroupID, false)
+	}
 	return diffs, nil
 }
 

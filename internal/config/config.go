@@ -36,8 +36,10 @@ type Config struct {
 	Networks         []Network        `json:"networks,omitempty" yaml:"networks,omitempty"`
 	Clients          []Client         `json:"clients,omitempty" yaml:"clients,omitempty"`
 	DNSRecords       []DNSRecord      `json:"dns_records,omitempty" yaml:"dns_records,omitempty"`
+	UserGroups       []UserGroup      `json:"user_groups,omitempty" yaml:"user_groups,omitempty"`
 	WLANs            []WLAN           `json:"wlans,omitempty" yaml:"wlans,omitempty"`
 	PortForwards     []PortForward    `json:"port_forwards,omitempty" yaml:"port_forwards,omitempty"`
+	TrafficRules     []TrafficRule    `json:"traffic_rules,omitempty" yaml:"traffic_rules,omitempty"`
 	FirewallPolicies []FirewallPolicy `json:"firewall_policies,omitempty" yaml:"firewall_policies,omitempty"`
 	PortProfiles     []PortProfile    `json:"port_profiles,omitempty" yaml:"port_profiles,omitempty"`
 	Devices          []Device         `json:"devices,omitempty" yaml:"devices,omitempty"`
@@ -67,6 +69,7 @@ type Network struct {
 	MDNSEnabled           *bool    `json:"mdns_enabled,omitempty" yaml:"mdns_enabled,omitempty"`
 	IGMPSnooping          *bool    `json:"igmp_snooping,omitempty" yaml:"igmp_snooping,omitempty"`
 	FirewallZone          *string  `json:"firewall_zone,omitempty" yaml:"firewall_zone,omitempty"`
+	UserGroup             *string  `json:"user_group,omitempty" yaml:"user_group,omitempty"`
 }
 
 // Client declares a UniFi known client, static DHCP reservation, or local DNS override.
@@ -84,6 +87,7 @@ type Client struct {
 	VirtualNetworkOverride       *string `json:"virtual_network_override,omitempty" yaml:"virtual_network_override,omitempty"`
 	FixedAPEnabled               *bool   `json:"fixed_ap_enabled,omitempty" yaml:"fixed_ap_enabled,omitempty"`
 	FixedAPMAC                   *string `json:"fixed_ap_mac,omitempty" yaml:"fixed_ap_mac,omitempty"`
+	UserGroup                    *string `json:"user_group,omitempty" yaml:"user_group,omitempty"`
 }
 
 // DNSRecord declares a UniFi static local DNS record.
@@ -123,6 +127,38 @@ type WLAN struct {
 	MACFilterPolicy         string   `json:"mac_filter_policy,omitempty" yaml:"mac_filter_policy,omitempty"`
 	MACFilterList           []string `json:"mac_filter_list,omitempty" yaml:"mac_filter_list,omitempty"`
 	MDNSProxyMode           string   `json:"mdns_proxy_mode,omitempty" yaml:"mdns_proxy_mode,omitempty"`
+	UserGroup               *string  `json:"user_group,omitempty" yaml:"user_group,omitempty"`
+}
+
+// UserGroup configures a UniFi bandwidth profile (user group).
+type UserGroup struct {
+	Name           string `json:"name,omitempty" yaml:"name,omitempty"`
+	QOSRateMaxDown *int   `json:"qos_rate_max_down,omitempty" yaml:"qos_rate_max_down,omitempty"`
+	QOSRateMaxUp   *int   `json:"qos_rate_max_up,omitempty" yaml:"qos_rate_max_up,omitempty"`
+}
+
+// TrafficRule declares a UniFi v2 traffic management / bandwidth limit rule.
+type TrafficRule struct {
+	Description    string              `json:"description" yaml:"description"`
+	Enabled        *bool               `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Action         string              `json:"action,omitempty" yaml:"action,omitempty"`
+	MatchingTarget string              `json:"matching_target,omitempty" yaml:"matching_target,omitempty"`
+	TargetDevices  []TrafficRuleTarget `json:"target_devices,omitempty" yaml:"target_devices,omitempty"`
+	BandwidthLimit *BandwidthLimit     `json:"bandwidth_limit,omitempty" yaml:"bandwidth_limit,omitempty"`
+}
+
+// TrafficRuleTarget identifies a network, client MAC, or all clients matched by a traffic rule.
+type TrafficRuleTarget struct {
+	Type      string `json:"type" yaml:"type"`
+	Network   string `json:"network,omitempty" yaml:"network,omitempty"`
+	ClientMAC string `json:"client_mac,omitempty" yaml:"client_mac,omitempty"`
+}
+
+// BandwidthLimit configures download and upload speed limits in kbps on a traffic rule.
+type BandwidthLimit struct {
+	Enabled           *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	DownloadLimitKbps *int  `json:"download_limit_kbps,omitempty" yaml:"download_limit_kbps,omitempty"`
+	UploadLimitKbps   *int  `json:"upload_limit_kbps,omitempty" yaml:"upload_limit_kbps,omitempty"`
 }
 
 // PortForward declares a UniFi WAN port forwarding rule.
@@ -620,6 +656,11 @@ func (c *Config) validate() error {
 	}); err != nil {
 		return err
 	}
+	if err := checkUnique("user_groups", c.UserGroups, func(u UserGroup) (string, error) {
+		return requireName(u.Name)
+	}); err != nil {
+		return err
+	}
 	if err := checkUnique("wlans", c.WLANs, func(w WLAN) (string, error) {
 		return requireName(w.Name)
 	}); err != nil {
@@ -627,6 +668,11 @@ func (c *Config) validate() error {
 	}
 	if err := checkUnique("port_forwards", c.PortForwards, func(p PortForward) (string, error) {
 		return requireName(p.Name)
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("traffic_rules", c.TrafficRules, func(r TrafficRule) (string, error) {
+		return requireName(r.Description)
 	}); err != nil {
 		return err
 	}
