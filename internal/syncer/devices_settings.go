@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -224,6 +225,11 @@ func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *
 			}
 			if d.Type == "uap" {
 				patch.BandsteeringMode = d.BandsteeringMode
+			}
+			if slog.Default().Enabled(ctx, slog.LevelDebug) {
+				if payload, err := json.Marshal(patch); err == nil {
+					slog.Debug("updating device", "id", patch.ID, "mac", patch.MAC, "type", d.Type, "payload", string(payload))
+				}
 			}
 			return s.client.UpdateDevice(ctx, s.cfg.Site, patch)
 		},
