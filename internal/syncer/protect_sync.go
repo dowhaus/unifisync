@@ -21,7 +21,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		kind:         "protect_camera",
 		list:         s.protect.ListCameras,
 		keyCfg:       func(c config.ProtectCamera) string { return c.MAC },
-		keyLive:      func(l protect.Camera) string { return strings.ToLower(l.MAC) },
+		keyLive:      func(l protect.Camera) string { return normalizeLiveMAC(l.MAC) },
 		idLive:       func(l protect.Camera) string { return l.ID },
 		patch:        s.protect.UpdateCamera,
 		buildPatch:   buildCameraPatch,
@@ -33,7 +33,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		kind:         "protect_light",
 		list:         s.protect.ListLights,
 		keyCfg:       func(c config.ProtectLight) string { return c.MAC },
-		keyLive:      func(l protect.Light) string { return strings.ToLower(l.MAC) },
+		keyLive:      func(l protect.Light) string { return normalizeLiveMAC(l.MAC) },
 		idLive:       func(l protect.Light) string { return l.ID },
 		patch:        s.protect.UpdateLight,
 		buildPatch:   buildLightPatch,
@@ -45,7 +45,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		kind:         "protect_chime",
 		list:         s.protect.ListChimes,
 		keyCfg:       func(c config.ProtectChime) string { return c.MAC },
-		keyLive:      func(l protect.Chime) string { return strings.ToLower(l.MAC) },
+		keyLive:      func(l protect.Chime) string { return normalizeLiveMAC(l.MAC) },
 		idLive:       func(l protect.Chime) string { return l.ID },
 		patch:        s.protect.UpdateChime,
 		buildPatch:   buildChimePatch,
@@ -57,7 +57,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		kind:    "protect_sensor",
 		list:    s.protect.ListSensors,
 		keyCfg:  func(c config.ProtectSensor) string { return c.MAC },
-		keyLive: func(l protect.Sensor) string { return strings.ToLower(l.MAC) },
+		keyLive: func(l protect.Sensor) string { return normalizeLiveMAC(l.MAC) },
 		idLive:  func(l protect.Sensor) string { return l.ID },
 		patch:   s.protect.UpdateSensor,
 		buildPatch: func(c config.ProtectSensor, l protect.Sensor) (protect.SensorPatch, []string) {
@@ -71,7 +71,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		},
 		addUnmanaged: func(dst *config.ProtectConfig, l protect.Sensor) {
 			dst.Sensors = append(dst.Sensors, config.ProtectSensor{
-				MAC:  strings.ToLower(l.MAC),
+				MAC:  normalizeLiveMAC(l.MAC),
 				Name: strPtrIfNonEmpty(l.Name),
 			})
 		},
@@ -195,7 +195,7 @@ func buildCameraPatch(c config.ProtectCamera, l protect.Camera) (protect.CameraP
 
 func addUnmanagedCamera(dst *config.ProtectConfig, l protect.Camera) {
 	dst.Cameras = append(dst.Cameras, config.ProtectCamera{
-		MAC:                 strings.ToLower(l.MAC),
+		MAC:                 normalizeLiveMAC(l.MAC),
 		Name:                strPtrIfNonEmpty(l.Name),
 		IsMicEnabled:        new(l.IsMicEnabled),
 		MicVolume:           new(l.MicVolume),
@@ -230,7 +230,7 @@ func buildLightPatch(c config.ProtectLight, l protect.Light) (protect.LightPatch
 
 func addUnmanagedLight(dst *config.ProtectConfig, l protect.Light) {
 	dst.Lights = append(dst.Lights, config.ProtectLight{
-		MAC:                 strings.ToLower(l.MAC),
+		MAC:                 normalizeLiveMAC(l.MAC),
 		Name:                strPtrIfNonEmpty(l.Name),
 		IsLightForceEnabled: boolPtrIfTrue(l.IsLightForceEnabled),
 		LightModeSettings:   l.LightModeSettings,
@@ -255,7 +255,7 @@ func buildChimePatch(c config.ProtectChime, l protect.Chime) (protect.ChimePatch
 
 func addUnmanagedChime(dst *config.ProtectConfig, l protect.Chime) {
 	dst.Chimes = append(dst.Chimes, config.ProtectChime{
-		MAC:     strings.ToLower(l.MAC),
+		MAC:     normalizeLiveMAC(l.MAC),
 		Name:    strPtrIfNonEmpty(l.Name),
 		Volume:  new(l.Volume),
 		Enabled: new(l.Enabled),
@@ -329,4 +329,11 @@ func lightDevEqual(a, b *protect.LightDeviceSettings) bool {
 		ptrOptEqual(a.PIRDuration, b.PIRDuration) &&
 		ptrOptEqual(a.PIRSensitivity, b.PIRSensitivity) &&
 		ptrOptEqual(a.LEDLevel, b.LEDLevel)
+}
+
+func normalizeLiveMAC(raw string) string {
+	if norm, err := config.NormalizeMAC(raw); err == nil {
+		return norm
+	}
+	return strings.ToLower(strings.TrimSpace(raw))
 }

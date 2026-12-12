@@ -734,11 +734,25 @@ func ResolveFirewallPolicyIndices(policies []FirewallPolicy) ([]int, error) {
 
 // NormalizeMAC parses a MAC address and returns canonical lowercase colon-separated form.
 func NormalizeMAC(raw string) (string, error) {
-	hw, err := net.ParseMAC(strings.TrimSpace(raw))
+	s := strings.TrimSpace(raw)
+	if len(s) == 12 && isHex(s) {
+		s = s[0:2] + ":" + s[2:4] + ":" + s[4:6] + ":" + s[6:8] + ":" + s[8:10] + ":" + s[10:12]
+	}
+	hw, err := net.ParseMAC(s)
 	if err != nil {
 		return "", fmt.Errorf("invalid mac %q: %w", raw, err)
 	}
 	return strings.ToLower(hw.String()), nil
+}
+
+func isHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 // LoadEnvFile parses KEY=VALUE lines from path. Missing files return (empty, false, nil).
