@@ -3,7 +3,9 @@ package syncer_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -57,6 +59,9 @@ type mockClient struct {
 	createErr error
 	updateErr error
 	deleteErr error
+
+	lastPutPath string
+	lastPutJSON string
 
 	failGroupListOnCall       int
 	groupListCalls            int
@@ -388,16 +393,25 @@ func (m *mockClient) ListDevice(_ context.Context, _ string) ([]unifi.Device, er
 	return slices.Clone(m.devices), m.listDeviceErr
 }
 
-func (m *mockClient) UpdateDevice(_ context.Context, _ string, d *unifi.Device) (*unifi.Device, error) {
+func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, _ any) error {
 	if m.updateErr != nil {
-		return nil, m.updateErr
+		return m.updateErr
 	}
-	for i := range m.devices {
-		if m.devices[i].ID == d.ID {
-			m.devices[i] = *d
+	b, err := json.Marshal(reqBody)
+	if err != nil {
+		return err
+	}
+	m.lastPutPath = apiPath
+	m.lastPutJSON = string(b)
+	var d unifi.Device
+	if err := json.Unmarshal(b, &d); err == nil && d.ID != "" {
+		for i := range m.devices {
+			if m.devices[i].ID == d.ID {
+				m.devices[i] = d
+			}
 		}
 	}
-	return d, nil
+	return nil
 }
 
 func (m *mockClient) ListAPGroup(_ context.Context, _ string) ([]unifi.APGroup, error) {
@@ -1753,6 +1767,73 @@ func TestProtectNormalizeLiveMACFallback(t *testing.T) {
 	}
 }
 
+func TestUpdateDevicePayloadAndDebugLog(t *testing.T) {
+	var logBuf bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	portName := "Port 4"
+	nativeNet := "LAN"
+	trueVal := true
+	mc := &mockClient{
+		networks: []unifi.Network{{ID: "net-lan", Name: "LAN"}},
+		devices: []unifi.Device{
+			{ID: "sw1", MAC: "74:fa:29:25:38:55", Adopted: true, Type: "usw"},
+		},
+	}
+	s, err := syncer.New(
+		mc,
+		&config.Config{
+			URL:  "https://unifi.local",
+			Site: "default",
+			Devices: []config.Device{{
+				MAC:              "74:fa:29:25:38:55",
+				BandsteeringMode: "prefer_5g",
+				PortOverrides: []config.DevicePortOverride{{
+					PortIDX:        4,
+					Name:           &portName,
+					NativeNetwork:  &nativeNet,
+					Forward:        "customize",
+					POEMode:        "auto",
+					Autoneg:        &trueVal,
+					STPPortMode:    &trueVal,
+					LLDPMedEnabled: &trueVal,
+				}},
+			}},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if mc.lastPutPath != "s/default/rest/device/sw1" {
+		t.Fatalf("unexpected PUT path: %q", mc.lastPutPath)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(mc.lastPutJSON), &payload); err != nil {
+		t.Fatalf("invalid PUT JSON: %v", err)
+	}
+	for _, forbidden := range []string{
+		"mbb_overrides", "config_network", "ether_lighting",
+		"nut_server", "rps_override", "adopted", "state", "bandsteering_mode",
+	} {
+		if _, exists := payload[forbidden]; exists {
+			t.Errorf("PUT payload must not include %q, got: %s", forbidden, mc.lastPutJSON)
+		}
+	}
+	if _, ok := payload["port_overrides"]; !ok {
+		t.Errorf("expected port_overrides in PUT payload, got: %s", mc.lastPutJSON)
+	}
+	if !strings.Contains(logBuf.String(), "updating device") || !strings.Contains(logBuf.String(), "port_overrides") {
+		t.Errorf("expected debug log with serialized payload, got: %s", logBuf.String())
+	}
+}
+
 func TestUpdateUAPBandsteering(t *testing.T) {
 	mc := &mockClient{
 		devices: []unifi.Device{{ID: "ap1", MAC: "aa:bb:cc:dd:ee:01", Adopted: true, Type: "uap"}},
@@ -1772,5 +1853,32 @@ func TestUpdateUAPBandsteering(t *testing.T) {
 	}
 	if err := s.Run(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(mc.lastPutJSON, `"bandsteering_mode":"prefer_5g"`) {
+		t.Errorf("expected bandsteering_mode in UAP PUT payload, got: %s", mc.lastPutJSON)
+	}
+	if strings.Contains(mc.lastPutJSON, "mbb_overrides") {
+		t.Errorf("unexpected mbb_overrides in UAP PUT payload: %s", mc.lastPutJSON)
+	}
+
+	mcErr := &mockClient{
+		devices:   []unifi.Device{{ID: "ap1", MAC: "aa:bb:cc:dd:ee:01", Adopted: true, Type: "uap"}},
+		updateErr: errors.New("put failed"),
+	}
+	sErr, err := syncer.New(
+		mcErr,
+		&config.Config{
+			URL:     "https://unifi.local",
+			Site:    "default",
+			Devices: []config.Device{{MAC: "aa:bb:cc:dd:ee:01", BandsteeringMode: "equal"}},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sErr.Run(t.Context()); err == nil {
+		t.Fatal("expected error when device PUT fails")
 	}
 }
