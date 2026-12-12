@@ -80,6 +80,8 @@ type controllerState struct {
 	netNameByID         map[string]string
 	portProfileIDByName map[string]string
 	portProfileNameByID map[string]string
+	userGroupIDByName   map[string]string
+	userGroupNameByID   map[string]string
 }
 
 type sectionPlan[Live any] struct {
@@ -221,6 +223,9 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 	if err := s.runPhase(ctx, report, &allDeletes, s.dnsSpec(), s.cfg.DNSRecords); err != nil {
 		return err
 	}
+	if err := s.runPhase(ctx, report, &allDeletes, s.userGroupSpec(st), s.cfg.UserGroups); err != nil {
+		return err
+	}
 	if err := s.runPhase(ctx, report, &allDeletes, s.wlanSpec(st), s.cfg.WLANs); err != nil {
 		return err
 	}
@@ -270,6 +275,10 @@ func (s *Syncer) loadState(ctx context.Context) (*controllerState, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list port profiles: %w", err)
 	}
+	userGroups, err := s.client.ListUserGroup(ctx, s.cfg.Site)
+	if err != nil {
+		return nil, fmt.Errorf("list user groups: %w", err)
+	}
 	st := &controllerState{
 		groupIDByName:       make(map[string]string, len(groups)),
 		groupNameByID:       make(map[string]string, len(groups)),
@@ -279,6 +288,8 @@ func (s *Syncer) loadState(ctx context.Context) (*controllerState, error) {
 		netNameByID:         make(map[string]string, len(nets)),
 		portProfileIDByName: make(map[string]string, len(profiles)),
 		portProfileNameByID: make(map[string]string, len(profiles)),
+		userGroupIDByName:   make(map[string]string, len(userGroups)),
+		userGroupNameByID:   make(map[string]string, len(userGroups)),
 	}
 	for _, g := range groups {
 		st.groupIDByName[g.Name] = g.ID
@@ -295,6 +306,10 @@ func (s *Syncer) loadState(ctx context.Context) (*controllerState, error) {
 	for _, p := range profiles {
 		st.portProfileIDByName[p.Name] = p.ID
 		st.portProfileNameByID[p.ID] = p.Name
+	}
+	for _, ug := range userGroups {
+		st.userGroupIDByName[ug.Name] = ug.ID
+		st.userGroupNameByID[ug.ID] = ug.Name
 	}
 	return st, nil
 }
@@ -452,7 +467,7 @@ func (s *Syncer) renderDriftSnapshot(report *DriftReport) {
 
 func managedResourceCount(cfg *config.Config) int {
 	n := len(cfg.FirewallGroups) + len(cfg.FirewallZones) + len(cfg.Networks) +
-		len(cfg.Clients) + len(cfg.DNSRecords) + len(cfg.WLANs) +
+		len(cfg.Clients) + len(cfg.DNSRecords) + len(cfg.UserGroups) + len(cfg.WLANs) +
 		len(cfg.PortForwards) + len(cfg.FirewallPolicies) + len(cfg.PortProfiles) +
 		len(cfg.Devices) + len(cfg.APGroups) + len(cfg.Routes)
 	if cfg.SiteSettings != nil {

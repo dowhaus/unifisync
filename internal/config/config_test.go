@@ -340,3 +340,12 @@ func TestNormalizeMAC(t *testing.T) {
 		}
 	}
 }
+
+func TestUserGroupsValidation(t *testing.T) {
+	ac := appconf.New()
+	ac.Set("url", "https://u", appconf.SourceFile)
+	ac.Set("user_groups", []map[string]any{{"name": "Slow"}, {"name": "Slow"}}, appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(ac, "", nil, nil); err == nil {
+		t.Fatal("expected duplicate user_groups validation error")
+	}
+}

@@ -23,6 +23,7 @@ type mockClient struct {
 	zones        []unifi.FirewallZone
 	networks     []unifi.Network
 	portProfiles []unifi.PortProfile
+	userGroups   []unifi.UserGroup
 	devices      []unifi.Device
 	apGroups     []unifi.APGroup
 	routes       []unifi.Routing
@@ -391,6 +392,31 @@ func (m *mockClient) DeletePortProfile(_ context.Context, _ string, id string) e
 
 func (m *mockClient) ListDevice(_ context.Context, _ string) ([]unifi.Device, error) {
 	return slices.Clone(m.devices), m.listDeviceErr
+}
+
+func (m *mockClient) ListUserGroup(_ context.Context, _ string) ([]unifi.UserGroup, error) {
+	return slices.Clone(m.userGroups), nil
+}
+
+func (m *mockClient) CreateUserGroup(_ context.Context, _ string, d *unifi.UserGroup) (*unifi.UserGroup, error) {
+	if m.createErr != nil {
+		return nil, m.createErr
+	}
+	cp := *d
+	cp.ID = "ug-" + d.Name
+	m.userGroups = append(m.userGroups, cp)
+	return &cp, nil
+}
+
+func (m *mockClient) UpdateUserGroup(_ context.Context, _ string, d *unifi.UserGroup) (*unifi.UserGroup, error) {
+	if m.updateErr != nil {
+		return nil, m.updateErr
+	}
+	return d, nil
+}
+
+func (m *mockClient) DeleteUserGroup(_ context.Context, _ string, _ string) error {
+	return m.deleteErr
 }
 
 func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, _ any) error {
@@ -1880,5 +1906,59 @@ func TestUpdateUAPBandsteering(t *testing.T) {
 	}
 	if err := sErr.Run(t.Context()); err == nil {
 		t.Fatal("expected error when device PUT fails")
+	}
+}
+
+func TestUserGroupAndWLANUserGroup(t *testing.T) {
+	up := 500
+	down := -1
+	ugName := "Guest-Slow"
+	netName := "Isolated"
+	mc := &mockClient{
+		networks: []unifi.Network{{ID: "net1", Name: "Isolated"}},
+		userGroups: []unifi.UserGroup{
+			{ID: "ug-upd", Name: "Existing", QOSRateMaxUp: 1000, QOSRateMaxDown: 1000},
+			{ID: "ug-extra", Name: "Extra", QOSRateMaxUp: 250},
+		},
+	}
+	s, err := syncer.New(
+		mc,
+		&config.Config{
+			URL:  "https://unifi.local",
+			Site: "default",
+			UserGroups: []config.UserGroup{
+				{Name: "Guest-Slow", QOSRateMaxUp: &up, QOSRateMaxDown: &down},
+				{Name: "Existing", QOSRateMaxUp: &up, QOSRateMaxDown: &down},
+			},
+			WLANs: []config.WLAN{
+				{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &ugName},
+			},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithPrune(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	missingUG := "Missing-UG"
+	sErr, err := syncer.New(
+		&mockClient{networks: []unifi.Network{{ID: "net1", Name: "Isolated"}}},
+		&config.Config{
+			URL:   "https://unifi.local",
+			Site:  "default",
+			WLANs: []config.WLAN{{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &missingUG}},
+		},
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sErr.Run(t.Context()); err == nil {
+		t.Fatal("expected unknown user_group error")
 	}
 }

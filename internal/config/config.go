@@ -36,6 +36,7 @@ type Config struct {
 	Networks         []Network        `json:"networks,omitempty" yaml:"networks,omitempty"`
 	Clients          []Client         `json:"clients,omitempty" yaml:"clients,omitempty"`
 	DNSRecords       []DNSRecord      `json:"dns_records,omitempty" yaml:"dns_records,omitempty"`
+	UserGroups       []UserGroup      `json:"user_groups,omitempty" yaml:"user_groups,omitempty"`
 	WLANs            []WLAN           `json:"wlans,omitempty" yaml:"wlans,omitempty"`
 	PortForwards     []PortForward    `json:"port_forwards,omitempty" yaml:"port_forwards,omitempty"`
 	FirewallPolicies []FirewallPolicy `json:"firewall_policies,omitempty" yaml:"firewall_policies,omitempty"`
@@ -123,6 +124,14 @@ type WLAN struct {
 	MACFilterPolicy         string   `json:"mac_filter_policy,omitempty" yaml:"mac_filter_policy,omitempty"`
 	MACFilterList           []string `json:"mac_filter_list,omitempty" yaml:"mac_filter_list,omitempty"`
 	MDNSProxyMode           string   `json:"mdns_proxy_mode,omitempty" yaml:"mdns_proxy_mode,omitempty"`
+	UserGroup               *string  `json:"user_group,omitempty" yaml:"user_group,omitempty"`
+}
+
+// UserGroup configures a UniFi bandwidth profile (user group).
+type UserGroup struct {
+	Name           string `json:"name,omitempty" yaml:"name,omitempty"`
+	QOSRateMaxDown *int   `json:"qos_rate_max_down,omitempty" yaml:"qos_rate_max_down,omitempty"`
+	QOSRateMaxUp   *int   `json:"qos_rate_max_up,omitempty" yaml:"qos_rate_max_up,omitempty"`
 }
 
 // PortForward declares a UniFi WAN port forwarding rule.
@@ -617,6 +626,11 @@ func (c *Config) validate() error {
 			return "", errors.New("key, record_type, and value are required")
 		}
 		return d.RecordType + ":" + strings.ToLower(d.Key), nil
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("user_groups", c.UserGroups, func(u UserGroup) (string, error) {
+		return requireName(u.Name)
 	}); err != nil {
 		return err
 	}
