@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/dowhaus/unifisync/compare/v0.3.1...v0.3.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **device:** send minimal writable fields on UpdateDevice ([#15](https://github.com/dowhaus/unifisync/issues/15)) ([47c3a29](https://github.com/dowhaus/unifisync/commit/47c3a299d027c5f8803919baeaa1be6e56d7dbaf))
+
 ## [0.3.1](https://github.com/dowhaus/unifisync/compare/v0.3.0...v0.3.1) (2026-12-12)
 
 
