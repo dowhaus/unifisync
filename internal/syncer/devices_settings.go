@@ -208,7 +208,24 @@ func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *
 			return nil, fmt.Errorf("hardware device %s is not adopted in UniFi", c.MAC)
 		},
 		update: func(ctx context.Context, d *unifi.Device) (*unifi.Device, error) {
-			return s.client.UpdateDevice(ctx, s.cfg.Site, d)
+			patch := &unifi.Device{
+				ID:                         d.ID,
+				MAC:                        d.MAC,
+				SiteID:                     d.SiteID,
+				Name:                       d.Name,
+				Disabled:                   d.Disabled,
+				LedOverride:                d.LedOverride,
+				LedOverrideColor:           d.LedOverrideColor,
+				LedOverrideColorBrightness: d.LedOverrideColorBrightness,
+				FanModeOverride:            d.FanModeOverride,
+				JumboframeEnabled:          d.JumboframeEnabled,
+				FlowctrlEnabled:            d.FlowctrlEnabled,
+				PortOverrides:              d.PortOverrides,
+			}
+			if d.Type == "uap" {
+				patch.BandsteeringMode = d.BandsteeringMode
+			}
+			return s.client.UpdateDevice(ctx, s.cfg.Site, patch)
 		},
 		addUnmanaged: func(dst *config.Config, l unifi.Device) {
 			overrides := make([]config.DevicePortOverride, 0, len(l.PortOverrides))
