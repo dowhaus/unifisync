@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/dowhaus/unifisync/compare/v0.6.0...v0.6.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **firewall:** default firewall_policy schedule.mode to ALWAYS ([#24](https://github.com/dowhaus/unifisync/issues/24)) ([7b1009e](https://github.com/dowhaus/unifisync/commit/7b1009e3fb85318cc6c432e2815d75eea744b3c3))
+
 ## [0.6.0](https://github.com/dowhaus/unifisync/compare/v0.5.0...v0.6.0) (2026-12-13)
 
 
