@@ -40,6 +40,7 @@ type Config struct {
 	WLANs            []WLAN           `json:"wlans,omitempty" yaml:"wlans,omitempty"`
 	PortForwards     []PortForward    `json:"port_forwards,omitempty" yaml:"port_forwards,omitempty"`
 	TrafficRules     []TrafficRule    `json:"traffic_rules,omitempty" yaml:"traffic_rules,omitempty"`
+	QoSRules         []QoSRule        `json:"qos_rules,omitempty" yaml:"qos_rules,omitempty"`
 	FirewallPolicies []FirewallPolicy `json:"firewall_policies,omitempty" yaml:"firewall_policies,omitempty"`
 	PortProfiles     []PortProfile    `json:"port_profiles,omitempty" yaml:"port_profiles,omitempty"`
 	Devices          []Device         `json:"devices,omitempty" yaml:"devices,omitempty"`
@@ -159,6 +160,27 @@ type BandwidthLimit struct {
 	Enabled           *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	DownloadLimitKbps *int  `json:"download_limit_kbps,omitempty" yaml:"download_limit_kbps,omitempty"`
 	UploadLimitKbps   *int  `json:"upload_limit_kbps,omitempty" yaml:"upload_limit_kbps,omitempty"`
+}
+
+// QoSRule declares a UniFi v2 Policy Engine QoS rule (/v2/api/site/{site}/qos-rules).
+type QoSRule struct {
+	Name              string      `json:"name" yaml:"name"`
+	Enabled           *bool       `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Objective         string      `json:"objective,omitempty" yaml:"objective,omitempty"`
+	DownloadLimitKbps *int        `json:"download_limit_kbps,omitempty" yaml:"download_limit_kbps,omitempty"`
+	UploadLimitKbps   *int        `json:"upload_limit_kbps,omitempty" yaml:"upload_limit_kbps,omitempty"`
+	DownloadBurst     string      `json:"download_burst,omitempty" yaml:"download_burst,omitempty"`
+	UploadBurst       string      `json:"upload_burst,omitempty" yaml:"upload_burst,omitempty"`
+	Source            QoSEndpoint `json:"source" yaml:"source"`
+	Destination       QoSEndpoint `json:"destination" yaml:"destination"`
+}
+
+// QoSEndpoint declares source or destination match criteria for a QoS rule.
+type QoSEndpoint struct {
+	MatchingTarget string   `json:"matching_target,omitempty" yaml:"matching_target,omitempty"`
+	Networks       []string `json:"networks,omitempty" yaml:"networks,omitempty"`
+	ClientMACs     []string `json:"client_macs,omitempty" yaml:"client_macs,omitempty"`
+	IPs            []string `json:"ips,omitempty" yaml:"ips,omitempty"`
 }
 
 // PortForward declares a UniFi WAN port forwarding rule.
@@ -673,6 +695,11 @@ func (c *Config) validate() error {
 	}
 	if err := checkUnique("traffic_rules", c.TrafficRules, func(r TrafficRule) (string, error) {
 		return requireName(r.Description)
+	}); err != nil {
+		return err
+	}
+	if err := checkUnique("qos_rules", c.QoSRules, func(r QoSRule) (string, error) {
+		return requireName(r.Name)
 	}); err != nil {
 		return err
 	}

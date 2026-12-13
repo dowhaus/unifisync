@@ -355,4 +355,11 @@ func TestUserGroupsValidation(t *testing.T) {
 	if _, err := config.LoadFromAppConfOrFile(acTR, "", nil, nil); err == nil {
 		t.Fatal("expected duplicate traffic_rules validation error")
 	}
+
+	acQoS := appconf.New()
+	acQoS.Set("url", "https://u", appconf.SourceFile)
+	acQoS.Set("qos_rules", []map[string]any{{"name": "Cap"}, {"name": "Cap"}}, appconf.SourceFile)
+	if _, err := config.LoadFromAppConfOrFile(acQoS, "", nil, nil); err == nil {
+		t.Fatal("expected duplicate qos_rules validation error")
+	}
 }

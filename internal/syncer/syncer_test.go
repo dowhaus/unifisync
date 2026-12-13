@@ -32,6 +32,7 @@ type mockClient struct {
 	wlans        []unifi.WLAN
 	forwards     []unifi.PortForward
 	trafficRules []map[string]any
+	qosRules     []map[string]any
 	policies     []unifi.FirewallZonePolicy
 
 	mdnsSetting         unifi.SettingMdns
@@ -55,6 +56,7 @@ type mockClient struct {
 	listWLANErr        error
 	listFwdErr         error
 	listTrafficRuleErr error
+	listQoSRuleErr     error
 	listPolicyErr      error
 
 	getSettingErr    string
@@ -425,11 +427,20 @@ func (m *mockClient) DeleteUserGroup(_ context.Context, _ string, _ string) erro
 	return m.deleteErr
 }
 
-func (m *mockClient) Get(_ context.Context, _ string, _ any, respBody any) error {
-	if m.listTrafficRuleErr != nil {
-		return m.listTrafficRuleErr
+func (m *mockClient) Get(_ context.Context, apiPath string, _ any, respBody any) error {
+	var data []map[string]any
+	if strings.Contains(apiPath, "/qos-rules") {
+		if m.listQoSRuleErr != nil {
+			return m.listQoSRuleErr
+		}
+		data = m.qosRules
+	} else {
+		if m.listTrafficRuleErr != nil {
+			return m.listTrafficRuleErr
+		}
+		data = m.trafficRules
 	}
-	b, err := json.Marshal(m.trafficRules)
+	b, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
@@ -448,10 +459,17 @@ func (m *mockClient) Post(_ context.Context, apiPath string, reqBody any, respBo
 	m.lastPostJSON = string(b)
 	var item map[string]any
 	if err := json.Unmarshal(b, &item); err == nil {
-		if _, ok := item["_id"]; !ok {
-			item["_id"] = "tr-new"
+		if strings.Contains(apiPath, "/qos-rules") {
+			if _, ok := item["_id"]; !ok {
+				item["_id"] = "qos-new"
+			}
+			m.qosRules = append(m.qosRules, item)
+		} else {
+			if _, ok := item["_id"]; !ok {
+				item["_id"] = "tr-new"
+			}
+			m.trafficRules = append(m.trafficRules, item)
 		}
-		m.trafficRules = append(m.trafficRules, item)
 		if respBody != nil {
 			out, err := json.Marshal(item)
 			if err != nil {
@@ -2069,6 +2087,193 @@ func TestUserGroupAndWLANUserGroup(t *testing.T) {
 				URL:   "https://unifi.local",
 				Site:  "default",
 				WLANs: []config.WLAN{{Name: "Dowhaus-Guest", Network: &netName, UserGroup: &missingUG}},
+			},
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sErr, err := syncer.New(tc.mc, tc.cfg, syncer.WithUpdate(true), syncer.WithOutput(new(bytes.Buffer)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sErr.Run(t.Context()); err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+		})
+	}
+}
+
+func TestQoSRules(t *testing.T) {
+	enabled := true
+	down := 100000
+	up := 500
+	mc := &mockClient{
+		networks: []unifi.Network{{ID: "net-iso", Name: "Isolated"}},
+		qosRules: []map[string]any{
+			{
+				"_id":       "qos-existing",
+				"name":      "Update QoS",
+				"enabled":   true,
+				"objective": "LIMIT",
+				"source": map[string]any{
+					"matching_target": "NETWORK",
+					"network_ids":     []string{"net-iso"},
+				},
+				"destination": map[string]any{
+					"matching_target": "ANY",
+				},
+			},
+			{
+				"_id":                 "qos-extra",
+				"name":                "Unmanaged QoS",
+				"enabled":             true,
+				"objective":           "LIMIT",
+				"download_limit_kbps": 50000,
+				"upload_limit_kbps":   1000,
+				"download_burst":      "OFF",
+				"upload_burst":        "OFF",
+				"source": map[string]any{
+					"matching_target": "CLIENT",
+					"client_macs":     []string{"AA:BB:CC:DD:EE:FF"},
+				},
+				"destination": map[string]any{
+					"matching_target": "NETWORK",
+					"network_ids":     []string{"net-iso", "net-unknown-id"},
+					"ips":             []string{"1.1.1.1"},
+				},
+			},
+		},
+	}
+
+	var diffOut bytes.Buffer
+	sDiff, err := syncer.New(
+		mc,
+		&config.Config{URL: "https://unifi.local", Site: "default"},
+		syncer.WithDiff(true),
+		syncer.WithOutput(&diffOut),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sDiff.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diffOut.String(), "Unmanaged QoS") || !strings.Contains(diffOut.String(), "net-unknown-id") || !strings.Contains(diffOut.String(), "aa:bb:cc:dd:ee:ff") {
+		t.Fatalf("expected unmanaged qos rule in diff output, got:\n%s", diffOut.String())
+	}
+
+	s, err := syncer.New(
+		mc,
+		&config.Config{
+			URL:  "https://unifi.local",
+			Site: "default",
+			QoSRules: []config.QoSRule{
+				{
+					Name:              "Isolated VLAN Upload Limit (500 Kbps)",
+					Enabled:           &enabled,
+					Objective:         "LIMIT",
+					DownloadLimitKbps: &down,
+					UploadLimitKbps:   &up,
+					DownloadBurst:     "OFF",
+					UploadBurst:       "OFF",
+					Source: config.QoSEndpoint{
+						MatchingTarget: "NETWORK",
+						Networks:       []string{"Isolated"},
+					},
+					Destination: config.QoSEndpoint{
+						MatchingTarget: "ANY",
+					},
+				},
+				{
+					Name:            "Update QoS",
+					UploadLimitKbps: &up,
+					Source: config.QoSEndpoint{
+						MatchingTarget: "CLIENT",
+						ClientMACs:     []string{"AA:BB:CC:DD:EE:01"},
+					},
+					Destination: config.QoSEndpoint{
+						MatchingTarget: "IP",
+						IPs:            []string{"1.1.1.1"},
+					},
+				},
+			},
+		},
+		syncer.WithUpdate(true),
+		syncer.WithPrune(true),
+		syncer.WithOutput(new(bytes.Buffer)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if mc.lastPostPath != "/proxy/network/v2/api/site/default/qos-rules" {
+		t.Fatalf("unexpected POST path: %q", mc.lastPostPath)
+	}
+	if !strings.Contains(mc.lastPostJSON, `"network_ids":["net-iso"]`) || !strings.Contains(mc.lastPostJSON, `"upload_limit_kbps":500`) {
+		t.Fatalf("unexpected POST payload: %s", mc.lastPostJSON)
+	}
+	if mc.lastPutPath != "/proxy/network/v2/api/site/default/qos-rules/qos-existing" {
+		t.Fatalf("unexpected PUT path: %q", mc.lastPutPath)
+	}
+	if !slices.Contains(mc.deletedPaths, "/proxy/network/v2/api/site/default/qos-rules/qos-extra") {
+		t.Fatalf("expected qos-extra to be pruned, got deletedPaths=%v", mc.deletedPaths)
+	}
+
+	errCases := []struct {
+		name string
+		mc   *mockClient
+		cfg  *config.Config
+	}{
+		{
+			name: "list qos rules error",
+			mc:   &mockClient{listQoSRuleErr: errors.New("list qos failed")},
+			cfg:  &config.Config{URL: "https://unifi.local", Site: "default"},
+		},
+		{
+			name: "create qos rule error",
+			mc:   &mockClient{createErr: errors.New("create qos failed")},
+			cfg: &config.Config{
+				URL:      "https://unifi.local",
+				Site:     "default",
+				QoSRules: []config.QoSRule{{Name: "New QoS"}},
+			},
+		},
+		{
+			name: "update qos rule error",
+			mc: &mockClient{
+				qosRules:  []map[string]any{{"_id": "q1", "name": "Existing", "enabled": true}},
+				updateErr: errors.New("update qos failed"),
+			},
+			cfg: &config.Config{
+				URL:      "https://unifi.local",
+				Site:     "default",
+				QoSRules: []config.QoSRule{{Name: "Existing", Objective: "PRIORITIZE"}},
+			},
+		},
+		{
+			name: "unknown source network on create",
+			mc:   &mockClient{},
+			cfg: &config.Config{
+				URL:  "https://unifi.local",
+				Site: "default",
+				QoSRules: []config.QoSRule{{
+					Name:   "Bad Source Net",
+					Source: config.QoSEndpoint{MatchingTarget: "NETWORK", Networks: []string{"MissingNet"}},
+				}},
+			},
+		},
+		{
+			name: "unknown destination network on create",
+			mc:   &mockClient{},
+			cfg: &config.Config{
+				URL:  "https://unifi.local",
+				Site: "default",
+				QoSRules: []config.QoSRule{{
+					Name:        "Bad Dest Net",
+					Destination: config.QoSEndpoint{MatchingTarget: "NETWORK", Networks: []string{"MissingNet"}},
+				}},
 			},
 		},
 	}
