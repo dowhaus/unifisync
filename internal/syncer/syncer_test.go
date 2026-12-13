@@ -1367,6 +1367,9 @@ func TestCreateUpdatePruneLifecycle(t *testing.T) {
 	if len(mc.networks) != 1 || len(mc.portProfiles) != 1 || len(mc.apGroups) != 1 || len(mc.routes) != 1 || len(mc.users) != 1 || len(mc.dns) != 1 || len(mc.wlans) != 1 || len(mc.forwards) != 1 || len(mc.policies) != 1 {
 		t.Fatal("expected all resource types created in one run")
 	}
+	if mc.policies[0].Schedule.Mode != "ALWAYS" {
+		t.Fatalf("expected created firewall policy schedule.mode=ALWAYS, got %q", mc.policies[0].Schedule.Mode)
+	}
 	if mc.devices[0].Name != "CoreSwitch" || mpc.cameras[0].Name != "Front" || mpc.lights[0].Name != "Drive" {
 		t.Fatalf("expected device/protect updates applied")
 	}
