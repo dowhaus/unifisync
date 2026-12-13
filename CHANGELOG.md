@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/dowhaus/unifisync/compare/v0.5.0...v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **qos:** add Policy Engine qos_rules support ([#22](https://github.com/dowhaus/unifisync/issues/22)) ([50c366d](https://github.com/dowhaus/unifisync/commit/50c366d14dd75d36481b71043e2b181530c84b9f))
+
 ## [0.5.0](https://github.com/dowhaus/unifisync/compare/v0.4.0...v0.5.0) (2026-12-13)
 
 
