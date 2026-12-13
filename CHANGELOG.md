@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/dowhaus/unifisync/compare/v0.4.0...v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** configure apprun SMTP summary mailer from config ([#20](https://github.com/dowhaus/unifisync/issues/20)) ([a897284](https://github.com/dowhaus/unifisync/commit/a897284a102b1083f3c1069da67c4de0f541790c))
+
 ## [0.4.0](https://github.com/dowhaus/unifisync/compare/v0.3.2...v0.4.0) (2026-12-12)
 
 
