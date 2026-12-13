@@ -598,7 +598,11 @@ func (s *Syncer) firewallPolicySpec(st *controllerState, indexByName map[string]
 			})
 		},
 		buildNew: func(c config.FirewallPolicy) (*unifi.FirewallZonePolicy, error) {
-			p := unifi.FirewallZonePolicy{Name: c.Name, Enabled: true}
+			p := unifi.FirewallZonePolicy{
+				Name:     c.Name,
+				Enabled:  true,
+				Schedule: unifi.FirewallZonePolicySchedule{Mode: "ALWAYS"},
+			}
 			if _, err := applyFirewallPolicyConfig(c, indexByName[c.Name], &p, st); err != nil {
 				return nil, err
 			}
@@ -672,6 +676,9 @@ func applyFirewallPolicyConfig(c config.FirewallPolicy, targetIdx int, l *unifi.
 	}
 	if err := applyEndpoint(&diffs, "destination", c.Destination, destView(&l.Destination), st); err != nil {
 		return nil, err
+	}
+	if l.Schedule.Mode == "" {
+		l.Schedule.Mode = "ALWAYS"
 	}
 	return diffs, nil
 }
