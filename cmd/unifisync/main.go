@@ -11,6 +11,7 @@ func main() {
 		"unifisync",
 		"Declaratively reconcile UniFi Network configuration via local controller API",
 		apprun.WithAutoDotEnv(true),
+		apprun.WithSummaryMailer(apprun.NewSMTPMailerFromConfig("unifisync", "/etc/gofig/secrets", "/etc/gofig")),
 	)
 	myApp.Run()
 }
