@@ -251,6 +251,7 @@ type PortProfile struct {
 	Name                   string   `json:"name" yaml:"name"`
 	NativeNetwork          *string  `json:"native_network,omitempty" yaml:"native_network,omitempty"`
 	ExcludedNetworks       []string `json:"excluded_networks,omitempty" yaml:"excluded_networks,omitempty"`
+	AllowedNetworks        []string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 	VoiceNetwork           *string  `json:"voice_network,omitempty" yaml:"voice_network,omitempty"`
 	Forward                string   `json:"forward,omitempty" yaml:"forward,omitempty"`
 	TaggedVLANMgmt         string   `json:"tagged_vlan_mgmt,omitempty" yaml:"tagged_vlan_mgmt,omitempty"`
@@ -288,7 +289,9 @@ type DevicePortOverride struct {
 	PortProfile            *string  `json:"port_profile,omitempty" yaml:"port_profile,omitempty"`
 	NativeNetwork          *string  `json:"native_network,omitempty" yaml:"native_network,omitempty"`
 	ExcludedNetworks       []string `json:"excluded_networks,omitempty" yaml:"excluded_networks,omitempty"`
+	AllowedNetworks        []string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 	Forward                string   `json:"forward,omitempty" yaml:"forward,omitempty"`
+	TaggedVLANMgmt         string   `json:"tagged_vlan_mgmt,omitempty" yaml:"tagged_vlan_mgmt,omitempty"`
 	OpMode                 string   `json:"op_mode,omitempty" yaml:"op_mode,omitempty"`
 	POEMode                string   `json:"poe_mode,omitempty" yaml:"poe_mode,omitempty"`
 	Speed                  *int     `json:"speed,omitempty" yaml:"speed,omitempty"`
@@ -630,7 +633,14 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := checkUnique("port_profiles", c.PortProfiles, func(p PortProfile) (string, error) {
-		return requireName(p.Name)
+		name, err := requireName(p.Name)
+		if err != nil {
+			return "", err
+		}
+		if err := validatePortVLANSettings(name, p.ExcludedNetworks, p.AllowedNetworks, p.TaggedVLANMgmt); err != nil {
+			return "", err
+		}
+		return name, nil
 	}); err != nil {
 		return err
 	}
@@ -727,9 +737,24 @@ func validateDevice(d Device) (string, error) {
 		if seenPorts.Contains(po.PortIDX) {
 			return "", fmt.Errorf("%s: duplicate port_idx %d", norm, po.PortIDX)
 		}
+		if err := validatePortVLANSettings(fmt.Sprintf("%s port %d", norm, po.PortIDX), po.ExcludedNetworks, po.AllowedNetworks, po.TaggedVLANMgmt); err != nil {
+			return "", err
+		}
 		seenPorts.Add(po.PortIDX)
 	}
 	return norm, nil
+}
+
+func validatePortVLANSettings(scope string, excluded, allowed []string, taggedVLANMgmt string) error {
+	if excluded != nil && allowed != nil {
+		return fmt.Errorf("%s: excluded_networks and allowed_networks are mutually exclusive", scope)
+	}
+	switch taggedVLANMgmt {
+	case "", "auto", "block_all", "custom":
+	default:
+		return fmt.Errorf("%s: invalid tagged_vlan_mgmt %q (must be auto, block_all, or custom)", scope, taggedVLANMgmt)
+	}
+	return nil
 }
 
 func validateProtect(p *ProtectConfig) error {

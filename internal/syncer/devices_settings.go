@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dowhaus/sets"
 	"github.com/dowhaus/unifisync/internal/config"
 	"github.com/filipowm/go-unifi/v2/unifi"
 )
@@ -16,6 +17,7 @@ type portCommonView struct {
 	nativeNetID      *string
 	excludedNetIDs   *[]string
 	forward          *string
+	taggedVLANMgmt   *string
 	poeMode          *string
 	speed            *int
 	fullDuplex       *bool
@@ -33,6 +35,7 @@ func profilePortView(p *unifi.PortProfile) portCommonView {
 		nativeNetID:      &p.NATiveNetworkID,
 		excludedNetIDs:   &p.ExcludedNetworkIDs,
 		forward:          &p.Forward,
+		taggedVLANMgmt:   &p.TaggedVLANMgmt,
 		poeMode:          &p.PoeMode,
 		speed:            &p.Speed,
 		fullDuplex:       &p.FullDuplex,
@@ -51,6 +54,7 @@ func overridePortView(o *unifi.DevicePortOverrides) portCommonView {
 		nativeNetID:      &o.NATiveNetworkID,
 		excludedNetIDs:   &o.ExcludedNetworkIDs,
 		forward:          &o.Forward,
+		taggedVLANMgmt:   &o.TaggedVLANMgmt,
 		poeMode:          &o.PoeMode,
 		speed:            &o.Speed,
 		fullDuplex:       &o.FullDuplex,
@@ -68,7 +72,9 @@ type portCommonCfg struct {
 	prefix           string
 	nativeNetwork    *string
 	excludedNetworks []string
+	allowedNetworks  []string
 	forward          string
+	taggedVLANMgmt   string
 	poeMode          string
 	speed            *int
 	fullDuplex       *bool
@@ -82,14 +88,38 @@ type portCommonCfg struct {
 }
 
 func applyPortCommon(diffs *[]string, c portCommonCfg, v portCommonView, st *controllerState) error {
+	var nativeID string
 	if c.nativeNetwork != nil {
 		id, err := resolveID("network", *c.nativeNetwork, st.netIDByName)
 		if err != nil {
 			return err
 		}
+		nativeID = id
 		diffPtr(diffs, c.prefix+"native_network", &id, v.nativeNetID, false)
 	}
-	if c.excludedNetworks != nil {
+	if c.allowedNetworks != nil {
+		allowedIDs, err := resolveNetworkIDs(c.allowedNetworks, st.netIDByName)
+		if err != nil {
+			return err
+		}
+		allowedSet := sets.New[string]()
+		for _, id := range allowedIDs {
+			allowedSet.Add(id)
+		}
+		if nativeID != "" {
+			allowedSet.Add(nativeID)
+		} else if v.nativeNetID != nil && *v.nativeNetID != "" {
+			allowedSet.Add(*v.nativeNetID)
+		}
+		excludedIDs := make([]string, 0, len(st.netIDByName))
+		for _, id := range st.netIDByName {
+			if !allowedSet.Contains(id) {
+				excludedIDs = append(excludedIDs, id)
+			}
+		}
+		slices.Sort(excludedIDs)
+		diffStringSlice(diffs, c.prefix+"excluded_networks", excludedIDs, v.excludedNetIDs)
+	} else if c.excludedNetworks != nil {
 		ids, err := resolveNetworkIDs(c.excludedNetworks, st.netIDByName)
 		if err != nil {
 			return err
@@ -97,6 +127,7 @@ func applyPortCommon(diffs *[]string, c portCommonCfg, v portCommonView, st *con
 		diffStringSlice(diffs, c.prefix+"excluded_networks", ids, v.excludedNetIDs)
 	}
 	diffRequiredString(diffs, c.prefix+"forward", c.forward, v.forward)
+	diffRequiredString(diffs, c.prefix+"tagged_vlan_mgmt", c.taggedVLANMgmt, v.taggedVLANMgmt)
 	diffRequiredString(diffs, c.prefix+"poe_mode", c.poeMode, v.poeMode)
 	diffPtr(diffs, c.prefix+"speed", c.speed, v.speed, false)
 	diffPtr(diffs, c.prefix+"full_duplex", c.fullDuplex, v.fullDuplex, false)
@@ -172,7 +203,9 @@ func applyPortProfileConfig(c config.PortProfile, l *unifi.PortProfile, st *cont
 	err := applyPortCommon(&diffs, portCommonCfg{
 		nativeNetwork:    c.NativeNetwork,
 		excludedNetworks: c.ExcludedNetworks,
+		allowedNetworks:  c.AllowedNetworks,
 		forward:          c.Forward,
+		taggedVLANMgmt:   c.TaggedVLANMgmt,
 		poeMode:          c.POEMode,
 		speed:            c.Speed,
 		fullDuplex:       c.FullDuplex,
@@ -194,7 +227,6 @@ func applyPortProfileConfig(c config.PortProfile, l *unifi.PortProfile, st *cont
 		}
 		diffPtr(&diffs, "voice_network", &id, &l.VoiceNetworkID, false)
 	}
-	diffRequiredString(&diffs, "tagged_vlan_mgmt", c.TaggedVLANMgmt, &l.TaggedVLANMgmt)
 	return diffs, nil
 }
 
@@ -262,6 +294,7 @@ func (s *Syncer) reconcileDevices(ctx context.Context, report *DriftReport, st *
 					NativeNetwork:          strPtrName(po.NATiveNetworkID, st.netNameByID),
 					ExcludedNetworks:       namesForIDs(po.ExcludedNetworkIDs, st.netNameByID),
 					Forward:                po.Forward,
+					TaggedVLANMgmt:         po.TaggedVLANMgmt,
 					OpMode:                 po.OpMode,
 					POEMode:                po.PoeMode,
 					Speed:                  intPtrIfNonZero(po.Speed),
@@ -339,7 +372,9 @@ func applyDeviceConfig(c config.Device, l *unifi.Device, st *controllerState) ([
 			prefix:           prefix,
 			nativeNetwork:    poCfg.NativeNetwork,
 			excludedNetworks: poCfg.ExcludedNetworks,
+			allowedNetworks:  poCfg.AllowedNetworks,
 			forward:          poCfg.Forward,
+			taggedVLANMgmt:   poCfg.TaggedVLANMgmt,
 			poeMode:          poCfg.POEMode,
 			speed:            poCfg.Speed,
 			fullDuplex:       poCfg.FullDuplex,

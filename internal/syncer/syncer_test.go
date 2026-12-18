@@ -2453,3 +2453,81 @@ func TestTrafficRules(t *testing.T) {
 		})
 	}
 }
+
+func TestDevicePortAllowedNetworksAndTaggedVLANMgmt(t *testing.T) {
+	mc := &mockClient{
+		networks: []unifi.Network{
+			{ID: "net-svc", Name: "Services"},
+			{ID: "net-iot", Name: "IOT"},
+			{ID: "net-cam", Name: "Cameras"},
+			{ID: "net-nas", Name: "NAS"},
+		},
+		devices: []unifi.Device{{
+			ID:      "dev-1",
+			MAC:     "74:fa:29:25:38:55",
+			Adopted: true,
+			Type:    "usw",
+			PortOverrides: []unifi.DevicePortOverrides{
+				{PortIDX: 4, NATiveNetworkID: "net-svc", Forward: "customize"},
+				{PortIDX: 8, NATiveNetworkID: "net-svc", Forward: "customize"},
+			},
+		}},
+	}
+	svc := "Services"
+	cfg := &config.Config{
+		URL:  "https://unifi.local",
+		Site: "default",
+		Devices: []config.Device{{
+			MAC: "74:fa:29:25:38:55",
+			PortOverrides: []config.DevicePortOverride{
+				{
+					PortIDX:         4,
+					NativeNetwork:   &svc,
+					AllowedNetworks: []string{},
+					Forward:         "customize",
+					TaggedVLANMgmt:  "block_all",
+				},
+				{
+					PortIDX:         8,
+					AllowedNetworks: []string{"IOT"},
+					Forward:         "customize",
+					TaggedVLANMgmt:  "custom",
+				},
+			},
+		}},
+	}
+	var out bytes.Buffer
+	s, err := syncer.New(mc, cfg, syncer.WithUpdate(true), syncer.WithOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	got := mc.devices[0].PortOverrides
+	if got[0].TaggedVLANMgmt != "block_all" {
+		t.Fatalf("port 4 tagged_vlan_mgmt = %q, want block_all", got[0].TaggedVLANMgmt)
+	}
+	if got[1].TaggedVLANMgmt != "custom" || !slices.Equal(got[1].ExcludedNetworkIDs, []string{"net-cam", "net-nas"}) {
+		t.Fatalf("port 8 got tagged_vlan_mgmt=%q excluded=%v", got[1].TaggedVLANMgmt, got[1].ExcludedNetworkIDs)
+	}
+	// Unknown allowed network must return an error.
+	badCfg := &config.Config{
+		URL:  "https://unifi.local",
+		Site: "default",
+		Devices: []config.Device{{
+			MAC: "74:fa:29:25:38:55",
+			PortOverrides: []config.DevicePortOverride{{
+				PortIDX:         8,
+				AllowedNetworks: []string{"Missing"},
+			}},
+		}},
+	}
+	sBad, err := syncer.New(mc, badCfg, syncer.WithOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sBad.Run(t.Context()); err == nil {
+		t.Fatal("expected error for unknown network in allowed_networks")
+	}
+}
