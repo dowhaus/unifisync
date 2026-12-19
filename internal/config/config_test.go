@@ -363,3 +363,70 @@ func TestUserGroupsValidation(t *testing.T) {
 		t.Fatal("expected duplicate qos_rules validation error")
 	}
 }
+
+func TestPortVLANValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		set  map[string]any
+	}{
+		{
+			name: "port_profile mutually exclusive",
+			set: map[string]any{
+				"url": "https://u",
+				"port_profiles": []map[string]any{{
+					"name":              "p1",
+					"excluded_networks": []string{"IoT"},
+					"allowed_networks":  []string{"Services"},
+				}},
+			},
+		},
+		{
+			name: "port_profile invalid tagged_vlan_mgmt",
+			set: map[string]any{
+				"url": "https://u",
+				"port_profiles": []map[string]any{{
+					"name":             "p1",
+					"tagged_vlan_mgmt": "bogus",
+				}},
+			},
+		},
+		{
+			name: "device port_override mutually exclusive",
+			set: map[string]any{
+				"url": "https://u",
+				"devices": []map[string]any{{
+					"mac": "11:22:33:44:55:01",
+					"port_overrides": []map[string]any{{
+						"port_idx":          1,
+						"excluded_networks": []string{"IoT"},
+						"allowed_networks":  []string{"Services"},
+					}},
+				}},
+			},
+		},
+		{
+			name: "device port_override invalid tagged_vlan_mgmt",
+			set: map[string]any{
+				"url": "https://u",
+				"devices": []map[string]any{{
+					"mac": "11:22:33:44:55:01",
+					"port_overrides": []map[string]any{{
+						"port_idx":         1,
+						"tagged_vlan_mgmt": "invalid",
+					}},
+				}},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := appconf.New()
+			for k, v := range tc.set {
+				ac.Set(k, v, appconf.SourceFile)
+			}
+			if _, err := config.LoadFromAppConfOrFile(ac, "", nil, nil); err == nil {
+				t.Fatalf("%s: expected validation error", tc.name)
+			}
+		})
+	}
+}
