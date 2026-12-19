@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/dowhaus/unifisync/compare/v0.6.1...v0.7.0) (2026-12-19)
+
+
+### Features
+
+* **syncer:** add tagged_vlan_mgmt and allowed_networks for switch ports ([#26](https://github.com/dowhaus/unifisync/issues/26)) ([3eac5c2](https://github.com/dowhaus/unifisync/commit/3eac5c26c542f01a82dfea9fb7a4b6ff6dcf8e54))
+
 ## [0.6.1](https://github.com/dowhaus/unifisync/compare/v0.6.0...v0.6.1) (2026-12-13)
 
 
