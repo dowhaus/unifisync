@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/dowhaus/unifisync/compare/v0.7.0...v0.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **cli:** route go-unifi client logs through apprun logger ([#28](https://github.com/dowhaus/unifisync/issues/28)) ([5f7fb4f](https://github.com/dowhaus/unifisync/commit/5f7fb4fc6b9cac2fc52464b7df1b913a449de5f0))
+
 ## [0.7.0](https://github.com/dowhaus/unifisync/compare/v0.6.1...v0.7.0) (2026-12-19)
 
 
