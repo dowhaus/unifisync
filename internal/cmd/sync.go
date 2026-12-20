@@ -47,6 +47,7 @@ func syncCmd(c *apprun.Cmd) func() error {
 				APIKey:        apiKey,
 				Timeout:       time.Duration(cfg.TimeoutSeconds) * time.Second,
 				SkipVerifySSL: cfg.SkipVerifySSL != nil && *cfg.SkipVerifySSL,
+				Logger:        unifi.NewSlogLogger(c.Logger()),
 			})
 			if err != nil {
 				return fmt.Errorf("connect to unifi controller %s: %w", cfg.URL, err)
