@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/dowhaus/unifisync/compare/v0.7.1...v0.7.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **firewall:** reorder firewall policies via batch-reorder endpoint ([#30](https://github.com/dowhaus/unifisync/issues/30)) ([a43f5b4](https://github.com/dowhaus/unifisync/commit/a43f5b46bd26fc66d4f70cccfb79eb48c193d436))
+
 ## [0.7.1](https://github.com/dowhaus/unifisync/compare/v0.7.0...v0.7.1) (2026-12-20)
 
 
