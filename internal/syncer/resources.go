@@ -3,6 +3,8 @@ package syncer
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -796,5 +798,116 @@ func endpointFromView(v endpointView, st *controllerState) config.FirewallEndpoi
 		MatchOppositeNetworks: boolPtrIfTrue(*v.matchOppositeNetworks),
 		MatchOppositeIPs:      boolPtrIfTrue(*v.matchOppositeIPs),
 		MatchOppositePorts:    boolPtrIfTrue(*v.matchOppositePorts),
+	}
+}
+
+const predefinedFirewallPolicyIndex = 30000
+
+type zonePairKey struct {
+	srcID string
+	dstID string
+}
+
+// reorderFirewallPolicies calls UniFi's batch-reorder endpoint for any zone pair
+// whose live custom policy order differs from the configured index order, because
+// UpdateFirewallZonePolicy ignores in-place index changes on existing policies.
+func (s *Syncer) reorderFirewallPolicies(ctx context.Context, targetByName map[string]int) error {
+	if len(targetByName) == 0 {
+		return nil
+	}
+	live, err := s.client.ListFirewallZonePolicy(ctx, s.cfg.Site)
+	if err != nil {
+		return fmt.Errorf("list firewall_policy for reorder: %w", err)
+	}
+	byPair := make(map[zonePairKey][]unifi.FirewallZonePolicy)
+	for _, p := range live {
+		if p.Hidden || p.NoDelete || p.Predefined {
+			continue
+		}
+		key := zonePairKey{srcID: p.Source.ZoneID, dstID: p.Destination.ZoneID}
+		byPair[key] = append(byPair[key], p)
+	}
+
+	keys := make([]zonePairKey, 0, len(byPair))
+	for k := range byPair {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b zonePairKey) int {
+		return cmp.Or(strings.Compare(a.srcID, b.srcID), strings.Compare(a.dstID, b.dstID))
+	})
+
+	for _, key := range keys {
+		order := buildPolicyOrderUpdate(key, byPair[key], targetByName)
+		if order == nil {
+			continue
+		}
+		slog.Info("reordering firewall policies", "source_zone_id", key.srcID, "destination_zone_id", key.dstID)
+		if _, err := s.client.ReorderFirewallPolicies(ctx, s.cfg.Site, order); err != nil {
+			return fmt.Errorf("reorder firewall_policy %s->%s: %w", key.srcID, key.dstID, err)
+		}
+	}
+	return nil
+}
+
+func buildPolicyOrderUpdate(key zonePairKey, policies []unifi.FirewallZonePolicy, targetByName map[string]int) *unifi.FirewallPolicyOrderUpdate {
+	slices.SortFunc(policies, func(a, b unifi.FirewallZonePolicy) int {
+		return cmp.Compare(a.Index, b.Index)
+	})
+	var curBefore, curAfter []string
+	var managedBefore, managedAfter []unifi.FirewallZonePolicy
+	var extraBefore, extraAfter []string
+	hasManaged := false
+	for _, p := range policies {
+		after := p.Index >= predefinedFirewallPolicyIndex
+		if after {
+			curAfter = append(curAfter, p.ID)
+		} else {
+			curBefore = append(curBefore, p.ID)
+		}
+		targetIdx, managed := targetByName[p.Name]
+		if !managed {
+			if after {
+				extraAfter = append(extraAfter, p.ID)
+			} else {
+				extraBefore = append(extraBefore, p.ID)
+			}
+			continue
+		}
+		hasManaged = true
+		if targetIdx >= predefinedFirewallPolicyIndex {
+			managedAfter = append(managedAfter, p)
+		} else {
+			managedBefore = append(managedBefore, p)
+		}
+	}
+	if !hasManaged {
+		return nil
+	}
+	sortByTarget := func(a, b unifi.FirewallZonePolicy) int {
+		return cmp.Compare(targetByName[a.Name], targetByName[b.Name])
+	}
+	slices.SortFunc(managedBefore, sortByTarget)
+	slices.SortFunc(managedAfter, sortByTarget)
+
+	desiredBefore := make([]string, 0, len(managedBefore)+len(extraBefore))
+	for _, p := range managedBefore {
+		desiredBefore = append(desiredBefore, p.ID)
+	}
+	desiredBefore = append(desiredBefore, extraBefore...)
+
+	desiredAfter := make([]string, 0, len(managedAfter)+len(extraAfter))
+	for _, p := range managedAfter {
+		desiredAfter = append(desiredAfter, p.ID)
+	}
+	desiredAfter = append(desiredAfter, extraAfter...)
+
+	if slices.Equal(curBefore, desiredBefore) && slices.Equal(curAfter, desiredAfter) {
+		return nil
+	}
+	return &unifi.FirewallPolicyOrderUpdate{
+		SourceZoneId:        key.srcID,
+		DestinationZoneId:   key.dstID,
+		BeforePredefinedIds: desiredBefore,
+		AfterPredefinedIds:  desiredAfter,
 	}
 }

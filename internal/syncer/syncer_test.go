@@ -66,6 +66,12 @@ type mockClient struct {
 	updateErr error
 	deleteErr error
 
+	reorderCalls            []unifi.FirewallPolicyOrderUpdate
+	reorderErr              error
+	ignorePolicyIndexUpdate bool
+	failPolicyListOnCall    int
+	policyListCalls         int
+
 	lastPutPath  string
 	lastPutJSON  string
 	lastPostPath string
@@ -327,6 +333,10 @@ func (m *mockClient) DeletePortForward(_ context.Context, _ string, id string) e
 }
 
 func (m *mockClient) ListFirewallZonePolicy(_ context.Context, _ string) ([]unifi.FirewallZonePolicy, error) {
+	m.policyListCalls++
+	if m.failPolicyListOnCall > 0 && m.policyListCalls == m.failPolicyListOnCall {
+		return nil, errors.New("policy list reorder failure")
+	}
 	return slices.Clone(m.policies), m.listPolicyErr
 }
 
@@ -346,7 +356,11 @@ func (m *mockClient) UpdateFirewallZonePolicy(_ context.Context, _ string, d *un
 	}
 	for i := range m.policies {
 		if m.policies[i].ID == d.ID {
-			m.policies[i] = *d
+			updated := *d
+			if m.ignorePolicyIndexUpdate {
+				updated.Index = m.policies[i].Index
+			}
+			m.policies[i] = updated
 		}
 	}
 	return d, nil
@@ -358,6 +372,32 @@ func (m *mockClient) DeleteFirewallZonePolicy(_ context.Context, _ string, id st
 	}
 	m.policies = slices.DeleteFunc(m.policies, func(p unifi.FirewallZonePolicy) bool { return p.ID == id })
 	return nil
+}
+
+func (m *mockClient) ReorderFirewallPolicies(_ context.Context, _ string, d *unifi.FirewallPolicyOrderUpdate) ([]unifi.FirewallZonePolicy, error) {
+	if m.reorderErr != nil {
+		return nil, m.reorderErr
+	}
+	m.reorderCalls = append(m.reorderCalls, *d)
+	idx := 10000
+	for _, id := range d.BeforePredefinedIds {
+		for i := range m.policies {
+			if m.policies[i].ID == id {
+				m.policies[i].Index = idx
+				idx++
+			}
+		}
+	}
+	idx = 30000
+	for _, id := range d.AfterPredefinedIds {
+		for i := range m.policies {
+			if m.policies[i].ID == id {
+				m.policies[i].Index = idx
+				idx++
+			}
+		}
+	}
+	return nil, nil
 }
 
 func (m *mockClient) ListPortProfile(_ context.Context, _ string) ([]unifi.PortProfile, error) {
@@ -2532,5 +2572,111 @@ func TestDevicePortAllowedNetworksAndTaggedVLANMgmt(t *testing.T) {
 	}
 	if err := sBad.Run(t.Context()); err == nil {
 		t.Fatal("expected error for unknown network in allowed_networks")
+	}
+}
+
+func TestFirewallPolicyReorder(t *testing.T) {
+	ptrInt := func(v int) *int { return &v }
+	enabled := true
+	cfg := &config.Config{
+		URL:  "https://unifi.local",
+		Site: "default",
+		FirewallPolicies: []config.FirewallPolicy{
+			{
+				Name:                "allow-icmp",
+				Enabled:             &enabled,
+				Action:              "ALLOW",
+				IPVersion:           "IPV4",
+				Protocol:            "icmp",
+				ConnectionStateType: "ALL",
+				Index:               ptrInt(10000),
+				Source:              config.FirewallEndpoint{Zone: "Services", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+				Destination:         config.FirewallEndpoint{Zone: "Gateway", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+			},
+			{
+				Name:                "block-all",
+				Enabled:             &enabled,
+				Action:              "BLOCK",
+				IPVersion:           "BOTH",
+				Protocol:            "all",
+				ConnectionStateType: "ALL",
+				Index:               ptrInt(10001),
+				Source:              config.FirewallEndpoint{Zone: "Services", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+				Destination:         config.FirewallEndpoint{Zone: "Gateway", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+			},
+			{
+				Name:                "after-rule",
+				Enabled:             &enabled,
+				Action:              "ALLOW",
+				IPVersion:           "BOTH",
+				Protocol:            "all",
+				ConnectionStateType: "ALL",
+				Index:               ptrInt(30000),
+				Source:              config.FirewallEndpoint{Zone: "Services", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+				Destination:         config.FirewallEndpoint{Zone: "Gateway", MatchingTarget: "ANY", PortMatchingType: "ANY"},
+			},
+		},
+	}
+
+	mc := &mockClient{
+		ignorePolicyIndexUpdate: true,
+		zones: []unifi.FirewallZone{
+			{ID: "z-svc", Name: "Services"},
+			{ID: "z-gw", Name: "Gateway"},
+			{ID: "z-iot", Name: "IOT"},
+		},
+		policies: []unifi.FirewallZonePolicy{
+			{ID: "p-pre", Name: "Predefined", Predefined: true, Index: 20000, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw"}},
+			{ID: "p-blk", Name: "block-all", Enabled: true, Action: "BLOCK", IPVersion: "BOTH", Protocol: "all", ConnectionStateType: "ALL", Index: 10000, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc", MatchingTarget: "ANY", PortMatchingType: "ANY"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY", PortMatchingType: "ANY"}},
+			{ID: "p-extra-b", Name: "extra-before", Enabled: true, Index: 10001, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw"}},
+			{ID: "p-icmp", Name: "allow-icmp", Enabled: true, Action: "ALLOW", IPVersion: "IPV4", Protocol: "icmp", ConnectionStateType: "ALL", Index: 10002, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc", MatchingTarget: "ANY", PortMatchingType: "ANY"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY", PortMatchingType: "ANY"}},
+			{ID: "p-extra-a", Name: "extra-after", Enabled: true, Index: 30000, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw"}},
+			{ID: "p-after", Name: "after-rule", Enabled: true, Action: "ALLOW", IPVersion: "BOTH", Protocol: "all", ConnectionStateType: "ALL", Index: 30001, Source: unifi.FirewallZonePolicySource{ZoneID: "z-svc", MatchingTarget: "ANY", PortMatchingType: "ANY"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw", MatchingTarget: "ANY", PortMatchingType: "ANY"}},
+			{ID: "p-other", Name: "unmanaged-pair", Enabled: true, Index: 10000, Source: unifi.FirewallZonePolicySource{ZoneID: "z-iot"}, Destination: unifi.FirewallZonePolicyDestination{ZoneID: "z-gw"}},
+		},
+	}
+
+	var out bytes.Buffer
+	s, err := syncer.New(mc, cfg, syncer.WithUpdate(true), syncer.WithOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("first Run failed: %v", err)
+	}
+	if len(mc.reorderCalls) != 1 {
+		t.Fatalf("got %d reorder calls, want 1", len(mc.reorderCalls))
+	}
+	call := mc.reorderCalls[0]
+	if !slices.Equal(call.BeforePredefinedIds, []string{"p-icmp", "p-blk", "p-extra-b"}) {
+		t.Fatalf("BeforePredefinedIds = %v", call.BeforePredefinedIds)
+	}
+	if !slices.Equal(call.AfterPredefinedIds, []string{"p-after", "p-extra-a"}) {
+		t.Fatalf("AfterPredefinedIds = %v", call.AfterPredefinedIds)
+	}
+
+	// Second run with the same live state must be a no-op (no reorder call).
+	mc.reorderCalls = nil
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("second Run failed: %v", err)
+	}
+	if len(mc.reorderCalls) != 0 {
+		t.Fatalf("expected 0 reorder calls on idempotent run, got %d", len(mc.reorderCalls))
+	}
+
+	// Error when listing policies for reorder.
+	mc.policyListCalls = 0
+	mc.failPolicyListOnCall = 2
+	if err := s.Run(t.Context()); err == nil {
+		t.Fatal("expected error when reorder list fails")
+	}
+	mc.failPolicyListOnCall = 0
+
+	// Error when ReorderFirewallPolicies fails.
+	mc.reorderErr = errors.New("reorder boom")
+	mc.policies[1].Index = 10000
+	mc.policies[3].Index = 10002
+	if err := s.Run(t.Context()); err == nil {
+		t.Fatal("expected error when reorder call fails")
 	}
 }
