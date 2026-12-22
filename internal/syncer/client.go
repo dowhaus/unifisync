@@ -76,6 +76,7 @@ type Client interface {
 	CreateFirewallZonePolicy(ctx context.Context, site string, d *unifi.FirewallZonePolicy) (*unifi.FirewallZonePolicy, error)
 	UpdateFirewallZonePolicy(ctx context.Context, site string, d *unifi.FirewallZonePolicy) (*unifi.FirewallZonePolicy, error)
 	DeleteFirewallZonePolicy(ctx context.Context, site string, id string) error
+	ReorderFirewallPolicies(ctx context.Context, site string, d *unifi.FirewallPolicyOrderUpdate) ([]unifi.FirewallZonePolicy, error)
 
 	GetSettingMdns(ctx context.Context, site string) (*unifi.SettingMdns, error)
 	UpdateSettingMdns(ctx context.Context, site string, d *unifi.SettingMdns) (*unifi.SettingMdns, error)

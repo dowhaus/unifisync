@@ -249,6 +249,11 @@ func (s *Syncer) runNetwork(ctx context.Context, report *DriftReport) error {
 	if err := s.runPhase(ctx, report, &allDeletes, s.firewallPolicySpec(st, policyIndexByName), s.cfg.FirewallPolicies); err != nil {
 		return err
 	}
+	if s.update {
+		if err := s.reorderFirewallPolicies(ctx, policyIndexByName); err != nil {
+			return err
+		}
+	}
 	if err := s.reconcileSiteSettings(ctx, report); err != nil {
 		return err
 	}
