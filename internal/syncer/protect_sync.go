@@ -21,6 +21,7 @@ func (s *Syncer) runProtect(ctx context.Context, report *DriftReport) error {
 		kind:         "protect_camera",
 		list:         s.protect.ListCameras,
 		keyCfg:       func(c config.ProtectCamera) string { return c.MAC },
+		optionalCfg:  func(c config.ProtectCamera) bool { return c.Optional },
 		keyLive:      func(l protect.Camera) string { return normalizeLiveMAC(l.MAC) },
 		idLive:       func(l protect.Camera) string { return l.ID },
 		patch:        s.protect.UpdateCamera,
@@ -82,6 +83,7 @@ type protectSpec[Cfg, Live, Patch any] struct {
 	kind         string
 	list         func(context.Context) ([]Live, error)
 	keyCfg       func(Cfg) string
+	optionalCfg  func(Cfg) bool
 	keyLive      func(Live) string
 	idLive       func(Live) string
 	patch        func(context.Context, string, Patch) (*Live, error)
@@ -111,6 +113,10 @@ func syncProtectHardware[Cfg, Live, Patch any](
 		managed.Add(key)
 		liveItem, ok := byKey[key]
 		if !ok {
+			if spec.optionalCfg != nil && spec.optionalCfg(cfgItem) {
+				slog.Info("skipping unadopted optional resource", "kind", spec.kind, "key", key)
+				continue
+			}
 			return fmt.Errorf("%s %s is not adopted in Protect", spec.kind, key)
 		}
 		patchBody, diffs := spec.buildPatch(cfgItem, liveItem)

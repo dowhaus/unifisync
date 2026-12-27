@@ -1911,6 +1911,29 @@ func TestProtectNormalizeLiveMACFallback(t *testing.T) {
 	}
 }
 
+func TestProtectOptionalUnadoptedCamera(t *testing.T) {
+	s, err := syncer.New(
+		&mockClient{},
+		&config.Config{
+			URL:  "https://unifi.local",
+			Site: "default",
+			Protect: &config.ProtectConfig{
+				URL: "https://protect.local",
+				Cameras: []config.ProtectCamera{
+					{MAC: "ea:3e:09:d3:00:99", Optional: true},
+				},
+			},
+		},
+		syncer.WithProtectClient(&mockProtectClient{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("expected optional unadopted camera to be skipped, got: %v", err)
+	}
+}
+
 func TestUpdateDevicePayloadAndDebugLog(t *testing.T) {
 	var logBuf bytes.Buffer
 	prevLogger := slog.Default()

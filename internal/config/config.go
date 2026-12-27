@@ -413,6 +413,7 @@ type ProtectConfig struct {
 // ProtectCamera declares desired configuration for a UniFi Protect camera.
 type ProtectCamera struct {
 	MAC                 string                           `json:"mac" yaml:"mac"`
+	Optional            bool                             `json:"optional,omitempty" yaml:"optional,omitempty"`
 	Name                *string                          `json:"name,omitempty" yaml:"name,omitempty"`
 	IsMicEnabled        *bool                            `json:"is_mic_enabled,omitempty" yaml:"is_mic_enabled,omitempty"`
 	MicVolume           *int                             `json:"mic_volume,omitempty" yaml:"mic_volume,omitempty"`
