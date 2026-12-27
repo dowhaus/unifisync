@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/dowhaus/unifisync/compare/v0.7.2...v0.8.0) (2026-12-27)
+
+
+### Features
+
+* **protect:** allow optional unadopted cameras ([#32](https://github.com/dowhaus/unifisync/issues/32)) ([70f0706](https://github.com/dowhaus/unifisync/commit/70f0706513813eb7067806ac29bfdf4dfbe62030))
+
 ## [0.7.2](https://github.com/dowhaus/unifisync/compare/v0.7.1...v0.7.2) (2026-12-22)
 
 
