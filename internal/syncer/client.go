@@ -91,7 +91,6 @@ type Client interface {
 	UpdateSettingMgmt(ctx context.Context, site string, d *unifi.SettingMgmt) (*unifi.SettingMgmt, error)
 
 	GetSettingRsyslogd(ctx context.Context, site string) (*unifi.SettingRsyslogd, error)
-	UpdateSettingRsyslogd(ctx context.Context, site string, d *unifi.SettingRsyslogd) (*unifi.SettingRsyslogd, error)
 
 	GetSettingIps(ctx context.Context, site string) (*unifi.SettingIps, error)
 	UpdateSettingIps(ctx context.Context, site string, d *unifi.SettingIps) (*unifi.SettingIps, error)

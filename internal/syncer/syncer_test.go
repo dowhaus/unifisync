@@ -531,6 +531,18 @@ func (m *mockClient) Put(_ context.Context, apiPath string, reqBody any, respBod
 	if err != nil {
 		return err
 	}
+	if strings.HasSuffix(apiPath, "/set/setting/rsyslogd") {
+		if m.updateSettingErr == "rsyslogd" {
+			return errors.New("upd rsyslogd")
+		}
+		m.lastPutPath = apiPath
+		m.lastPutJSON = string(b)
+		var rs unifi.SettingRsyslogd
+		if err := json.Unmarshal(b, &rs); err == nil {
+			m.rsyslogdSetting = rs
+		}
+		return nil
+	}
 	m.lastPutPath = apiPath
 	m.lastPutJSON = string(b)
 	if respBody != nil {
@@ -693,14 +705,6 @@ func (m *mockClient) GetSettingRsyslogd(_ context.Context, _ string) (*unifi.Set
 	}
 	cp := m.rsyslogdSetting
 	return &cp, nil
-}
-
-func (m *mockClient) UpdateSettingRsyslogd(_ context.Context, _ string, d *unifi.SettingRsyslogd) (*unifi.SettingRsyslogd, error) {
-	if m.updateSettingErr == "rsyslogd" {
-		return nil, errors.New("upd rsyslogd")
-	}
-	m.rsyslogdSetting = *d
-	return d, nil
 }
 
 func (m *mockClient) GetSettingIps(_ context.Context, _ string) (*unifi.SettingIps, error) {
@@ -2701,5 +2705,69 @@ func TestFirewallPolicyReorder(t *testing.T) {
 	mc.policies[3].Index = 10002
 	if err := s.Run(t.Context()); err == nil {
 		t.Fatal("expected error when reorder call fails")
+	}
+}
+
+func TestRsyslogdOmitsEmptyFieldsAndSyncsThisController(t *testing.T) {
+	t.Parallel()
+	mc := &mockClient{
+		rsyslogdSetting: unifi.SettingRsyslogd{
+			ID:                          "rs-1",
+			SiteID:                      "site-1",
+			Key:                         unifi.SettingRsyslogdKey,
+			Enabled:                     true,
+			LogAllContents:              true,
+			ThisController:              true,
+			ThisControllerEncryptedOnly: true,
+		},
+	}
+	cfg := &config.Config{
+		URL: "https://u", Site: "default",
+		SiteSettings: &config.SiteSettings{
+			Rsyslogd: &config.RsyslogdSettings{
+				Enabled:                     new(true),
+				IP:                          new("192.168.70.5"),
+				Port:                        new(514),
+				LogAllContents:              new(true),
+				ThisController:              new(false),
+				ThisControllerEncryptedOnly: new(false),
+			},
+		},
+	}
+	var out bytes.Buffer
+	s, err := syncer.New(mc, cfg, syncer.WithUpdate(true), syncer.WithOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("first Run failed: %v", err)
+	}
+	if mc.lastPutPath != "s/default/set/setting/rsyslogd" {
+		t.Fatalf("lastPutPath = %q", mc.lastPutPath)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(mc.lastPutJSON), &got); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if _, exists := got["contents"]; exists {
+		t.Fatalf("expected contents omitted when nil, got payload: %s", mc.lastPutJSON)
+	}
+	if _, exists := got["netconsole_host"]; exists {
+		t.Fatalf("expected netconsole_host omitted when empty, got payload: %s", mc.lastPutJSON)
+	}
+	if got["this_controller"] != false || got["this_controller_encrypted_only"] != false {
+		t.Fatalf("expected this_controller flags false, got payload: %s", mc.lastPutJSON)
+	}
+	if got["ip"] != "192.168.70.5" || got["port"] != float64(514) || got["key"] != "rsyslogd" {
+		t.Fatalf("unexpected payload: %s", mc.lastPutJSON)
+	}
+
+	// Second run with the same live state must be a no-op.
+	mc.lastPutPath = ""
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatalf("second Run failed: %v", err)
+	}
+	if mc.lastPutPath != "" {
+		t.Fatalf("expected no PUT on idempotent run, got %q", mc.lastPutPath)
 	}
 }
