@@ -623,7 +623,28 @@ func (s *Syncer) reconcileSiteSettings(ctx context.Context, report *DriftReport)
 			return s.client.GetSettingRsyslogd(ctx, s.cfg.Site)
 		},
 		func(ctx context.Context, v *unifi.SettingRsyslogd) (*unifi.SettingRsyslogd, error) {
-			return s.client.UpdateSettingRsyslogd(ctx, s.cfg.Site, v)
+			// Marshal with omitempty so null contents and empty netconsole_host/ip
+			// are omitted; UniFi Network 11+ rejects them with api.err.InvalidPayload.
+			payload := rsyslogdUpdatePayload{
+				ID:                          v.ID,
+				SiteID:                      v.SiteID,
+				Key:                         unifi.SettingRsyslogdKey,
+				Contents:                    v.Contents,
+				Debug:                       v.Debug,
+				Enabled:                     v.Enabled,
+				IP:                          v.IP,
+				LogAllContents:              v.LogAllContents,
+				NetconsoleEnabled:           v.NetconsoleEnabled,
+				NetconsoleHost:              v.NetconsoleHost,
+				NetconsolePort:              v.NetconsolePort,
+				Port:                        v.Port,
+				ThisController:              v.ThisController,
+				ThisControllerEncryptedOnly: v.ThisControllerEncryptedOnly,
+			}
+			if err := s.client.Put(ctx, fmt.Sprintf("s/%s/set/setting/rsyslogd", s.cfg.Site), payload, nil); err != nil {
+				return nil, err
+			}
+			return v, nil
 		},
 		func(c *config.RsyslogdSettings, l *unifi.SettingRsyslogd) []string {
 			var d []string
@@ -632,15 +653,19 @@ func (s *Syncer) reconcileSiteSettings(ctx context.Context, report *DriftReport)
 			diffPtr(&d, "port", c.Port, &l.Port, false)
 			diffPtr(&d, "log_all_contents", c.LogAllContents, &l.LogAllContents, false)
 			diffStringSlice(&d, "contents", c.Contents, &l.Contents)
+			diffPtr(&d, "this_controller", c.ThisController, &l.ThisController, false)
+			diffPtr(&d, "this_controller_encrypted_only", c.ThisControllerEncryptedOnly, &l.ThisControllerEncryptedOnly, false)
 			return d
 		},
 		func(dst *config.Config, l *unifi.SettingRsyslogd) {
 			ensureSiteSettings(dst).Rsyslogd = &config.RsyslogdSettings{
-				Enabled:        boolPtrIfTrue(l.Enabled),
-				IP:             strPtrIfNonEmpty(l.IP),
-				Port:           intPtrIfNonZero(l.Port),
-				LogAllContents: boolPtrIfTrue(l.LogAllContents),
-				Contents:       normalizeSlice(l.Contents),
+				Enabled:                     boolPtrIfTrue(l.Enabled),
+				IP:                          strPtrIfNonEmpty(l.IP),
+				Port:                        intPtrIfNonZero(l.Port),
+				LogAllContents:              boolPtrIfTrue(l.LogAllContents),
+				Contents:                    normalizeSlice(l.Contents),
+				ThisController:              boolPtrIfTrue(l.ThisController),
+				ThisControllerEncryptedOnly: boolPtrIfTrue(l.ThisControllerEncryptedOnly),
 			}
 		},
 	); err != nil {
@@ -716,6 +741,23 @@ func nilSafe[T any](ss *config.SiteSettings, pick func(*config.SiteSettings) *T)
 		return nil
 	}
 	return pick(ss)
+}
+
+type rsyslogdUpdatePayload struct {
+	ID                          string   `json:"_id,omitempty"`
+	SiteID                      string   `json:"site_id,omitempty"`
+	Key                         string   `json:"key"`
+	Contents                    []string `json:"contents,omitempty"`
+	Debug                       bool     `json:"debug"`
+	Enabled                     bool     `json:"enabled"`
+	IP                          string   `json:"ip,omitempty"`
+	LogAllContents              bool     `json:"log_all_contents"`
+	NetconsoleEnabled           bool     `json:"netconsole_enabled"`
+	NetconsoleHost              string   `json:"netconsole_host,omitempty"`
+	NetconsolePort              int      `json:"netconsole_port,omitempty"`
+	Port                        int      `json:"port,omitempty"`
+	ThisController              bool     `json:"this_controller"`
+	ThisControllerEncryptedOnly bool     `json:"this_controller_encrypted_only"`
 }
 
 func syncSettingSingleton[Cfg any, Live any](

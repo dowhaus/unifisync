@@ -378,11 +378,13 @@ type MgmtSettings struct {
 
 // RsyslogdSettings mirrors remote syslog forwarding settings.
 type RsyslogdSettings struct {
-	Enabled        *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	IP             *string  `json:"ip,omitempty" yaml:"ip,omitempty"`
-	Port           *int     `json:"port,omitempty" yaml:"port,omitempty"`
-	LogAllContents *bool    `json:"log_all_contents,omitempty" yaml:"log_all_contents,omitempty"`
-	Contents       []string `json:"contents,omitempty" yaml:"contents,omitempty"`
+	Enabled                     *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	IP                          *string  `json:"ip,omitempty" yaml:"ip,omitempty"`
+	Port                        *int     `json:"port,omitempty" yaml:"port,omitempty"`
+	LogAllContents              *bool    `json:"log_all_contents,omitempty" yaml:"log_all_contents,omitempty"`
+	Contents                    []string `json:"contents,omitempty" yaml:"contents,omitempty"`
+	ThisController              *bool    `json:"this_controller,omitempty" yaml:"this_controller,omitempty"`
+	ThisControllerEncryptedOnly *bool    `json:"this_controller_encrypted_only,omitempty" yaml:"this_controller_encrypted_only,omitempty"`
 }
 
 // IPSSettings mirrors site threat management settings.
