@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/dowhaus/unifisync/compare/v0.8.0...v0.8.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **rsyslogd:** omit empty fields on PUT and support this_controller flags ([#34](https://github.com/dowhaus/unifisync/issues/34)) ([57c0969](https://github.com/dowhaus/unifisync/commit/57c0969f541b42066e3f19cc760f70ee12c098af))
+
 ## [0.8.0](https://github.com/dowhaus/unifisync/compare/v0.7.2...v0.8.0) (2026-12-27)
 
 
